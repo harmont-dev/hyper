@@ -67,6 +67,18 @@ printf 'net.ipv4.ip_forward = 1\nnet.ipv6.conf.all.forwarding = 1\n' \
   | sudo tee /etc/sysctl.d/90-hyper.conf >/dev/null
 sudo sysctl -q -p /etc/sysctl.d/90-hyper.conf
 
+info "KVM nested virtualization off (boot guard: Januscape/Zapscape)"
+printf 'options kvm_intel nested=0\noptions kvm_amd nested=0\n' \
+  | sudo tee /etc/modprobe.d/hyper-kvm.conf >/dev/null
+for m in kvm_intel kvm_amd; do
+  [ -e "/sys/module/$m/parameters/nested" ] || continue
+  case "$(cat "/sys/module/$m/parameters/nested")" in
+    N | 0) ;;
+    *) { sudo modprobe -r "$m" && sudo modprobe "$m"; } \
+      || fail "could not reload $m with nested=0 -- stop running VMs and retry" ;;
+  esac
+done
+
 # Ubuntu ships thin_dump as a symlink into pdata_tools; the helper's SafeBin
 # rejects symlinks, so install a dereferenced hard copy under the name the
 # multi-call binary dispatches on. Skip when a prior run already placed it --
