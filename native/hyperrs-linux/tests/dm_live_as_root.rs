@@ -28,7 +28,7 @@ use hyperrs_linux::dm::{
     DevPath, Device, DmName, DmTable, Dmsetup, LinearTable, NoSpace, Origin, PaddedTable,
     RemoveMode, RunError, ThinId, ThinPoolTable, ThinTable,
 };
-use hyperrs_linux::loopdev::{LoopControl, LoopDevice};
+use hyperrs_linux::loopdev::{LoopBacking, LoopControl, LoopDevice};
 use hyperrs_linux::Access;
 use hyperrs_process::binary::RootSafeBin;
 use hyperrs_process::privilege::{Root, Unprivileged};
@@ -261,7 +261,10 @@ impl Loop {
         let path: SafePathBuf<IsAbsolute, StrictComponents> = dev_path(file).into();
         let backing = SafeFile::<IsRegularFile, Any, Any>::open(&path, OpenFlags::PATH).unwrap();
         let device = control
-            .attach(&backing, access, Duration::from_secs(2))
+            .attach(
+                &LoopBacking::open(&backing, access).unwrap(),
+                Duration::from_secs(2),
+            )
             .unwrap();
         let path = device.path().as_path().to_path_buf();
         Self {

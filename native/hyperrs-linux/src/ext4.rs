@@ -117,7 +117,7 @@ impl Ext4Mount {
 #[cfg(test)]
 mod tests {
     use super::{Ext4Mount, GrowError, OpenError};
-    use crate::loopdev::{LoopControl, LoopDevice};
+    use crate::loopdev::{LoopBacking, LoopControl, LoopDevice};
     use crate::Access;
     use assert_fs::TempDir;
     use hyperrs_fs::file::{Any, IsRegularFile, OpenFlags, SafeFile};
@@ -174,7 +174,10 @@ mod tests {
                 SafeFile::<IsRegularFile, Any, Any>::open(&path, OpenFlags::PATH).unwrap();
             let device = LoopControl::open()
                 .unwrap()
-                .attach(&backing, Access::ReadWrite, Duration::from_secs(2))
+                .attach(
+                    &LoopBacking::open(&backing, Access::ReadWrite).unwrap(),
+                    Duration::from_secs(2),
+                )
                 .unwrap();
             let mnt = base.join("mnt");
             fs::create_dir(&mnt).unwrap();

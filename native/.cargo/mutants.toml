@@ -55,6 +55,13 @@ exclude_re = [
     # open_thin_refuses_anything_but_a_thin_of_this_pool_as_root) in the privileged E2E job.
     "hyperrs-linux/src/dm/thin\\.rs:.*ThinPool<'a>::open_thin$",
     "hyperrs-linux/src/dm/thin\\.rs:.*Thin<'a, Active<'a>>::sectors ",
+    # Attaching a loop device needs root; killed by
+    # a_loop_is_read_only_exactly_when_asked_and_never_outlives_its_holder_as_root in hyperrs-linux
+    # and img_activate_stacks_a_snapshot_per_delta_over_the_base_grown_to_the_device_as_root in
+    # suidhelper's e2e_img, both in the privileged E2E job. The flag `|` -> `^` mutant is
+    # equivalent (the flag bits never overlap).
+    "hyperrs-linux/src/loopdev\\.rs:.*LoopControl::attach$",
+    "suidhelper/src/dm/backing\\.rs:.*HyperDmTable::open_loop_backings ",
     # Growing and remounting a mounted ext4 need root and a loop device; killed by the
     # ext4 _as_root tests in hyperrs-linux (growing_fills_the_device_and_a_second_grow_changes_nothing_as_root,
     # a_device_smaller_than_its_filesystem_is_an_error_and_never_shrinks_it_as_root,
