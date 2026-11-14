@@ -289,7 +289,7 @@ defmodule Hyper.Img.OciLoader do
           {:ok, Hyper.Img.id()} | {:error, term()}
   defp publish_ext4(rootfs, params, ownership_script, label) do
     dir = Hyper.Cfg.Dirs.layer_dir()
-    File.mkdir_p!(dir)
+    :ok = Sys.Posix.mkdir_private(dir)
 
     Sys.Tmp.with_tmpfile(dir, ".incoming", fn staged ->
       with :ok <- build_ext4(rootfs, params, staged),
