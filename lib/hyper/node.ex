@@ -408,6 +408,7 @@ defmodule Hyper.Node do
   @spec test_system :: {:ok, Net.Ip.Host.t()} | {:error, term()}
   def test_system do
     with :ok <- Hyper.Node.KernelGuard.check(),
+         :ok <- Hyper.Node.WorkDir.secure(),
          {:ok, _} <- Hyper.Cfg.Budget.load(),
          :ok <- check_firecracker_bins(),
          :ok <- Hyper.Node.FireVMM.VmLinux.Provider.ensure_installed(),
