@@ -101,5 +101,6 @@ absolute path for the executable — the guest boots with a near-empty
 environment, so there is no `PATH` to resolve bare names against:
 
 ```elixir
+:ok = Hyper.await_boot(vm)
 {:ok, %{stdout: out, exit_code: 0}} = Hyper.exec(vm, ["/bin/echo", "hello"])
 ```

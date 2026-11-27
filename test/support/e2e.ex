@@ -69,39 +69,13 @@ defmodule Hyper.E2e do
   end
 
   @doc """
-  `Hyper.exec/3`, retried while the guest agent is still coming up.
-
-  Boot-race errors that get retried: `:agent_unavailable`, `:timeout`, and
-  `GRPC.RPCError` — the relay's vsock stream can connect and drop while the
-  in-guest agent is still starting, which surfaces as a gRPC stream error
-  rather than `:agent_unavailable`. Anything else returns immediately.
+  Waits for `vm` to boot, then runs `Hyper.exec/3` once. Nothing is retried: a
+  VM that `Hyper.await_boot/2` calls booted must take a command.
   """
   @spec await_exec(pid() | binary(), [String.t()], non_neg_integer()) ::
           {:ok, map()} | {:error, term()}
   def await_exec(vm, argv, deadline_ms \\ :timer.seconds(60)) do
-    deadline = System.monotonic_time(:millisecond) + deadline_ms
-    do_await_exec(vm, argv, deadline)
-  end
-
-  defp do_await_exec(vm, argv, deadline) do
-    case Hyper.exec(vm, argv) do
-      {:error, reason} = err when reason in [:agent_unavailable, :timeout] ->
-        retry_or_return(err, vm, argv, deadline)
-
-      {:error, %GRPC.RPCError{}} = err ->
-        retry_or_return(err, vm, argv, deadline)
-
-      other ->
-        other
-    end
-  end
-
-  defp retry_or_return(err, vm, argv, deadline) do
-    if System.monotonic_time(:millisecond) > deadline do
-      err
-    else
-      Process.sleep(1_000)
-      do_await_exec(vm, argv, deadline)
-    end
+    with :ok <- Hyper.await_boot(vm, Unit.Time.ms(deadline_ms)),
+         do: Hyper.exec(vm, argv, timeout: deadline_ms)
   end
 end
