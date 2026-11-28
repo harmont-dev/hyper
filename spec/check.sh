@@ -59,6 +59,8 @@ holds placement.qnt placement_reliable
 holds placement.qnt placement_lossy
 
 violates placement.qnt placement_reliable runningWithinCapacity
-violates placement.qnt placement_lossy failedLeavesNothingBehind
+violates placement.qnt placement_lossy unreachableLeavesNothingAdmitted
 violates placement.qnt placement_hard_crash admittedWithinCapacity
+violates placement.qnt placement_vm_respawn admittedWithinCapacity
 violates placement.qnt placement_retrying placedAtMostOnce
+violates placement.qnt placement_trusting reservationsWithinCapacity

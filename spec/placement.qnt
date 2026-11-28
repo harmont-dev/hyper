@@ -29,6 +29,7 @@ module placement {
     nodes: Node -> NodeState,
     reqs: Req -> ReqState,
     crashes: int,
+    respawns: int,
   }
 
   const NODES: Set[Node]
@@ -36,7 +37,9 @@ module placement {
   const CAPACITY: int
   const CALLS_CAN_BE_LOST: bool
   const RETRY_AFTER_LOSS: bool
+  const ADMIT_TRUSTS_SNAPSHOT: bool
   const MAX_HARD_CRASHES: int
+  const MAX_VM_RESPAWNS: int
 
   var world: World
 
@@ -81,8 +84,11 @@ module placement {
     w.withNode(n, s => { ...s, tasks: s.tasks.without(r), running: s.running.exclude(Set(r)) })
      .reply(n, r, Undecided)
 
+  pure def fits(s: NodeState): bool =
+    if (ADMIT_TRUSTS_SNAPSHOT) s.advertisedFree >= 1 else s.reserved.size() < CAPACITY
+
   pure def admit(w: World, n: Node, r: Req): World =
-    if (w.nodes.get(n).reserved.size() < CAPACITY)
+    if (fits(w.nodes.get(n)))
       w.withNode(n, s => {
         ...s,
         tasks: s.tasks.without(r),
@@ -112,6 +118,9 @@ module placement {
   pure def crashHard(w: World, n: Node): World =
     { ...w.withNode(n, s => { ...s, reserved: Set() }), crashes: w.crashes + 1 }
 
+  pure def respawn(w: World, n: Node, r: Req): World =
+    { ...w.withNode(n, s => { ...s, reserved: s.reserved.exclude(Set(r)) }), respawns: w.respawns + 1 }
+
   action init = world' = {
     nodes: NODES.mapBy(_ => {
       tasks: Map(),
@@ -122,6 +131,7 @@ module placement {
     }),
     reqs: REQS.mapBy(_ => { candidates: Set(), ranked: false, awaiting: Set(), outcome: Undecided }),
     crashes: 0,
+    respawns: 0,
   }
 
   action step = {
@@ -156,6 +166,12 @@ module placement {
       },
       world' = advertise(world, n),
       all { world.crashes < MAX_HARD_CRASHES, world' = crashHard(world, n) },
+      all {
+        world.respawns < MAX_VM_RESPAWNS,
+        world.nodes.get(n).running.contains(r),
+        not(world.nodes.get(n).tasks.keys().contains(r)),
+        world' = respawn(world, n, r),
+      },
     }
   }
 
@@ -171,12 +187,10 @@ module placement {
   val runningWithinCapacity =
     NODES.forall(n => world.nodes.get(n).running.size() <= CAPACITY)
 
-  val failedLeavesNothingBehind =
+  val unreachableLeavesNothingAdmitted =
     REQS.forall(r =>
       world.reqs.get(r).outcome == NodeUnreachable implies
-        NODES.forall(n =>
-          not(world.nodes.get(n).running.contains(r)) and
-          not(world.nodes.get(n).tasks.keys().contains(r))))
+        NODES.forall(n => not(world.nodes.get(n).admitted.contains(r))))
 
   observation everyNodeFull =
     NODES.forall(n => world.nodes.get(n).admitted.size() == CAPACITY)
@@ -189,7 +203,9 @@ module placement_reliable {
     CAPACITY = 1,
     CALLS_CAN_BE_LOST = false,
     RETRY_AFTER_LOSS = false,
-    MAX_HARD_CRASHES = 0
+    ADMIT_TRUSTS_SNAPSHOT = false,
+    MAX_HARD_CRASHES = 0,
+    MAX_VM_RESPAWNS = 0
   ).*
 }
 
@@ -200,7 +216,9 @@ module placement_lossy {
     CAPACITY = 1,
     CALLS_CAN_BE_LOST = true,
     RETRY_AFTER_LOSS = false,
-    MAX_HARD_CRASHES = 0
+    ADMIT_TRUSTS_SNAPSHOT = false,
+    MAX_HARD_CRASHES = 0,
+    MAX_VM_RESPAWNS = 0
   ).*
 }
 
@@ -211,7 +229,22 @@ module placement_retrying {
     CAPACITY = 1,
     CALLS_CAN_BE_LOST = true,
     RETRY_AFTER_LOSS = true,
-    MAX_HARD_CRASHES = 0
+    ADMIT_TRUSTS_SNAPSHOT = false,
+    MAX_HARD_CRASHES = 0,
+    MAX_VM_RESPAWNS = 0
+  ).*
+}
+
+module placement_trusting {
+  import placement(
+    NODES = Set("a", "b"),
+    REQS = Set(1, 2),
+    CAPACITY = 1,
+    CALLS_CAN_BE_LOST = false,
+    RETRY_AFTER_LOSS = false,
+    ADMIT_TRUSTS_SNAPSHOT = true,
+    MAX_HARD_CRASHES = 0,
+    MAX_VM_RESPAWNS = 0
   ).*
 }
 
@@ -222,6 +255,21 @@ module placement_hard_crash {
     CAPACITY = 1,
     CALLS_CAN_BE_LOST = false,
     RETRY_AFTER_LOSS = false,
-    MAX_HARD_CRASHES = 1
+    ADMIT_TRUSTS_SNAPSHOT = false,
+    MAX_HARD_CRASHES = 1,
+    MAX_VM_RESPAWNS = 0
+  ).*
+}
+
+module placement_vm_respawn {
+  import placement(
+    NODES = Set("a", "b"),
+    REQS = Set(1, 2, 3),
+    CAPACITY = 1,
+    CALLS_CAN_BE_LOST = false,
+    RETRY_AFTER_LOSS = false,
+    ADMIT_TRUSTS_SNAPSHOT = false,
+    MAX_HARD_CRASHES = 0,
+    MAX_VM_RESPAWNS = 1
   ).*
 }
