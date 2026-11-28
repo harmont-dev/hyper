@@ -3,19 +3,33 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-quint() { npx --no-install quint "$@"; }
+quint() { node_modules/.bin/quint "$@"; }
 
 holds() {
+  [ $# -ge 2 ] || {
+    echo "usage: holds spec main [flag...]" >&2
+    return 2
+  }
   local spec=$1 main=$2
   shift 2
   echo "holds: $main $*"
+  quint compile "$spec" --main "$main" --target json "$@" >"$log"
+  grep -q '"name":"q::inv"' "$log" || {
+    echo "$main checks no invariant" >&2
+    return 1
+  }
   quint verify "$spec" --main "$main" --backend tlc "$@" >"$log" 2>&1 || {
     cat "$log" >&2
     return 1
   }
+  grep "distinct states found" "$log"
 }
 
 violates() {
+  [ $# -ge 3 ] || {
+    echo "usage: violates spec main invariant [flag...]" >&2
+    return 2
+  }
   local spec=$1 main=$2 invariant=$3
   shift 3
   echo "violates: $main $invariant $*"
@@ -23,7 +37,7 @@ violates() {
     echo "$main no longer violates $invariant: move it to a holds line" >&2
     return 1
   fi
-  grep -q "found a counterexample" "$log" || {
+  grep -q "Invariant q_inv is violated" "$log" || {
     cat "$log" >&2
     return 1
   }
