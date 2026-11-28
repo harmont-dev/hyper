@@ -18,7 +18,6 @@ module image_store {
     | Dropping({ todo: Set[Blob], holding: Set[Blob], unlinked: bool })
     | InUse
     | Unknown
-    | Deleted
 
   type Boot =
     | Off
@@ -35,7 +34,7 @@ module image_store {
     layers: Set[Layer],
     leases: Vm -> Lease,
     shared: Blob -> Set[Img],
-    exclusive: Blob -> Set[str],
+    exclusive: Blob -> Set[Img],
     creators: Img -> Creator,
     deleters: Img -> Deleter,
     boots: Vm -> Boot,
@@ -46,6 +45,7 @@ module image_store {
   const BLOBS: Set[Blob]
   const CHAIN: Img -> Set[Blob]
   const PUBLISHES: Img -> Blob
+  const DERIVED_FROM: Img -> Set[Img]
   const PRELOADED: Set[Img]
   const CREATIONS: Set[Img]
   const DELETIONS: Set[Img]
@@ -53,12 +53,11 @@ module image_store {
   const LEASES_WIRED: bool
   const HEARTBEATS_TIMELY: bool
   const GC_RUNS: bool
+  const DROPS_MAY_FAIL: bool
   const LEASE_TTL: int
   const MAX_TIME: int
 
   var world: World
-
-  pure val GC = "gc"
 
   pure def without(m: a -> b, k: a): a -> b =
     m.keys().exclude(Set(k)).mapBy(x => m.get(x))
@@ -126,7 +125,7 @@ module image_store {
   pure def dropLock(w: World, i: Img, todo: Set[Blob], b: Blob): World =
     if (w.blobRows.contains(b)) {
       ...w,
-      exclusive: w.exclusive.set(b, Set(i)),
+      exclusive: w.exclusive.setBy(b, holders => holders.union(Set(i))),
       deleters: w.deleters.set(i, Dropping({ todo: todo, holding: Set(b), unlinked: false })),
     } else {
       ...w,
@@ -136,7 +135,7 @@ module image_store {
   pure def dropUnlink(w: World, i: Img, todo: Set[Blob], b: Blob): World =
     if (referenced(w, b)) {
       ...w,
-      exclusive: w.exclusive.set(b, Set()),
+      exclusive: w.exclusive.setBy(b, holders => holders.exclude(Set(i))),
       deleters: w.deleters.set(i, Dropping({ todo: todo.exclude(Set(b)), holding: Set(), unlinked: false })),
     } else {
       ...w,
@@ -144,11 +143,15 @@ module image_store {
       deleters: w.deleters.set(i, Dropping({ todo: todo, holding: Set(b), unlinked: true })),
     }
 
-  pure def dropCommit(w: World, i: Img, todo: Set[Blob], b: Blob): World = {
+  pure def dropAbort(w: World, i: Img, todo: Set[Blob], b: Blob): World = {
     ...w,
-    blobRows: w.blobRows.exclude(Set(b)),
-    exclusive: w.exclusive.set(b, Set()),
+    exclusive: w.exclusive.setBy(b, holders => holders.exclude(Set(i))),
     deleters: w.deleters.set(i, Dropping({ todo: todo.exclude(Set(b)), holding: Set(), unlinked: false })),
+  }
+
+  pure def dropCommit(w: World, i: Img, todo: Set[Blob], b: Blob): World = {
+    ...dropAbort(w, i, todo, b),
+    blobRows: w.blobRows.exclude(Set(b)),
   }
 
   pure def lease(w: World, v: Vm): World =
@@ -196,7 +199,7 @@ module image_store {
 
   pure def prune(w: World, b: Blob): World = {
     ...w,
-    blobRows: if (referenced(w, b) or w.files.contains(b)) w.blobRows else w.blobRows.exclude(Set(b)),
+    blobRows: if (referenced(w, b)) w.blobRows else w.blobRows.exclude(Set(b)),
     probedMissing: w.probedMissing.exclude(Set(b)),
   }
 
@@ -224,9 +227,10 @@ module image_store {
   action create = {
     nondet i = CREATIONS.oneOf()
     match world.creators.get(i) {
-      | NotStarted => all { parents(i).subseteq(world.blobRows), world' = publish(world, i) }
+      | NotStarted => all { DERIVED_FROM.get(i).subseteq(world.images), world' = publish(world, i) }
       | Published(p) => all {
           world.exclusive.get(PUBLISHES.get(i)) == Set(),
+          world.blobRows.contains(PUBLISHES.get(i)) or world.shared.get(PUBLISHES.get(i)) == Set(),
           world' = back(world, i, p.created),
         }
       | Backed(p) => all {
@@ -253,11 +257,13 @@ module image_store {
             world' = dropUnlink(world, i, d.todo, b),
           } else all {
             d.holding.contains(b),
-            world' = dropCommit(world, i, d.todo, b),
+            any {
+              world' = dropCommit(world, i, d.todo, b),
+              all { DROPS_MAY_FAIL, world' = dropAbort(world, i, d.todo, b) },
+            },
           }
       | InUse => all { false, world' = world }
       | Unknown => all { false, world' = world }
-      | Deleted => all { false, world' = world }
     }
   }
 
@@ -342,6 +348,7 @@ module image_store_as_built {
     BLOBS = Set("base"),
     CHAIN = Map("img" -> Set("base")),
     PUBLISHES = Map("img" -> "base"),
+    DERIVED_FROM = Map("img" -> Set()),
     PRELOADED = Set("img"),
     CREATIONS = Set(),
     DELETIONS = Set("img"),
@@ -349,6 +356,7 @@ module image_store_as_built {
     LEASES_WIRED = false,
     HEARTBEATS_TIMELY = true,
     GC_RUNS = false,
+    DROPS_MAY_FAIL = false,
     LEASE_TTL = 2,
     MAX_TIME = 3
   ).*
@@ -359,6 +367,7 @@ module image_store_leased {
     BLOBS = Set("base"),
     CHAIN = Map("img" -> Set("base")),
     PUBLISHES = Map("img" -> "base"),
+    DERIVED_FROM = Map("img" -> Set()),
     PRELOADED = Set("img"),
     CREATIONS = Set(),
     DELETIONS = Set("img"),
@@ -366,6 +375,7 @@ module image_store_leased {
     LEASES_WIRED = true,
     HEARTBEATS_TIMELY = true,
     GC_RUNS = false,
+    DROPS_MAY_FAIL = false,
     LEASE_TTL = 2,
     MAX_TIME = 3
   ).*
@@ -376,6 +386,7 @@ module image_store_unfenced {
     BLOBS = Set("base"),
     CHAIN = Map("img" -> Set("base")),
     PUBLISHES = Map("img" -> "base"),
+    DERIVED_FROM = Map("img" -> Set()),
     PRELOADED = Set("img"),
     CREATIONS = Set(),
     DELETIONS = Set("img"),
@@ -383,8 +394,28 @@ module image_store_unfenced {
     LEASES_WIRED = true,
     HEARTBEATS_TIMELY = false,
     GC_RUNS = false,
+    DROPS_MAY_FAIL = false,
     LEASE_TTL = 2,
     MAX_TIME = 3
+  ).*
+}
+
+module image_store_recreate {
+  import image_store(
+    BLOBS = Set("base"),
+    CHAIN = Map("img" -> Set("base")),
+    PUBLISHES = Map("img" -> "base"),
+    DERIVED_FROM = Map("img" -> Set()),
+    PRELOADED = Set("img"),
+    CREATIONS = Set("img"),
+    DELETIONS = Set("img"),
+    BOOTS = Map("vm" -> "img"),
+    LEASES_WIRED = true,
+    HEARTBEATS_TIMELY = true,
+    GC_RUNS = true,
+    DROPS_MAY_FAIL = true,
+    LEASE_TTL = 2,
+    MAX_TIME = 2
   ).*
 }
 
@@ -393,6 +424,7 @@ module image_store_fork_vs_delete {
     BLOBS = Set("base", "delta"),
     CHAIN = Map("img" -> Set("base"), "fork" -> Set("base", "delta")),
     PUBLISHES = Map("img" -> "base", "fork" -> "delta"),
+    DERIVED_FROM = Map("img" -> Set(), "fork" -> Set("img")),
     PRELOADED = Set("img"),
     CREATIONS = Set("fork"),
     DELETIONS = Set("img", "fork"),
@@ -400,6 +432,26 @@ module image_store_fork_vs_delete {
     LEASES_WIRED = true,
     HEARTBEATS_TIMELY = true,
     GC_RUNS = true,
+    DROPS_MAY_FAIL = false,
+    LEASE_TTL = 2,
+    MAX_TIME = 2
+  ).*
+}
+
+module image_store_failed_drop {
+  import image_store(
+    BLOBS = Set("base", "delta"),
+    CHAIN = Map("img" -> Set("base"), "fork" -> Set("base", "delta")),
+    PUBLISHES = Map("img" -> "base", "fork" -> "delta"),
+    DERIVED_FROM = Map("img" -> Set(), "fork" -> Set("img")),
+    PRELOADED = Set("img"),
+    CREATIONS = Set("fork"),
+    DELETIONS = Set("img", "fork"),
+    BOOTS = Map("vm" -> "fork"),
+    LEASES_WIRED = true,
+    HEARTBEATS_TIMELY = true,
+    GC_RUNS = true,
+    DROPS_MAY_FAIL = true,
     LEASE_TTL = 2,
     MAX_TIME = 2
   ).*
@@ -415,6 +467,7 @@ module image_store_shared_delta {
       "fork2" -> Set("base2", "delta")
     ),
     PUBLISHES = Map("img1" -> "base1", "img2" -> "base2", "fork1" -> "delta", "fork2" -> "delta"),
+    DERIVED_FROM = Map("img1" -> Set(), "img2" -> Set(), "fork1" -> Set("img1"), "fork2" -> Set("img2")),
     PRELOADED = Set("img1", "img2"),
     CREATIONS = Set("fork1", "fork2"),
     DELETIONS = Set("img1"),
@@ -422,6 +475,7 @@ module image_store_shared_delta {
     LEASES_WIRED = true,
     HEARTBEATS_TIMELY = true,
     GC_RUNS = false,
+    DROPS_MAY_FAIL = false,
     LEASE_TTL = 2,
     MAX_TIME = 0
   ).*

@@ -66,8 +66,10 @@ violates placement.qnt placement_retrying placedAtMostOnce
 violates placement.qnt placement_trusting reservationsWithinCapacity
 
 holds image_store.qnt image_store_leased
+holds image_store.qnt image_store_recreate
 holds image_store.qnt image_store_fork_vs_delete
 
 violates image_store.qnt image_store_as_built mountedChainsPresent
 violates image_store.qnt image_store_unfenced mountedChainsPresent
+violates image_store.qnt image_store_failed_drop layersHaveFiles
 violates image_store.qnt image_store_shared_delta layersHaveFiles
