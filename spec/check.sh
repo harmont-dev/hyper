@@ -54,3 +54,11 @@ holds id_pool.qnt id_pool_small
 
 violates id_pool.qnt id_pool_small freedUnused --step stepTransientRestart
 violates id_pool.qnt id_pool_small idExclusive --step stepPoolRestart
+
+holds placement.qnt placement_reliable
+holds placement.qnt placement_lossy
+
+violates placement.qnt placement_reliable runningWithinCapacity
+violates placement.qnt placement_lossy failedLeavesNothingBehind
+violates placement.qnt placement_hard_crash admittedWithinCapacity
+violates placement.qnt placement_retrying placedAtMostOnce
