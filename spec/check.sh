@@ -64,3 +64,10 @@ violates placement.qnt placement_hard_crash admittedWithinCapacity
 violates placement.qnt placement_vm_respawn admittedWithinCapacity
 violates placement.qnt placement_retrying placedAtMostOnce
 violates placement.qnt placement_trusting reservationsWithinCapacity
+
+holds image_store.qnt image_store_leased
+holds image_store.qnt image_store_fork_vs_delete
+
+violates image_store.qnt image_store_as_built mountedChainsPresent
+violates image_store.qnt image_store_unfenced mountedChainsPresent
+violates image_store.qnt image_store_shared_delta layersHaveFiles
