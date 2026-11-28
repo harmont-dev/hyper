@@ -49,3 +49,8 @@ trap 'rm -f "$log"' EXIT
 for spec in *.qnt; do
   quint typecheck "$spec"
 done
+
+holds id_pool.qnt id_pool_small
+
+violates id_pool.qnt id_pool_small freedUnused --step stepTransientRestart
+violates id_pool.qnt id_pool_small idExclusive --step stepPoolRestart
