@@ -104,12 +104,6 @@ jobs:
           cache: npm
           cache-dependency-path: spec/package-lock.json
 
-      - name: Cache the Quint evaluator
-        uses: actions/cache@v6
-        with:
-          path: ~/.quint
-          key: quint-${{ hashFiles('spec/package-lock.json') }}
-
       - name: Generate id pool model traces
         run: |
           npm ci --prefix spec
@@ -161,6 +155,14 @@ jobs:
           name: elixir-test-results
           path: _build/test/junit.xml
 
+      - name: Upload id pool model traces
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: id-pool-model-traces
+          path: ${{ runner.temp }}/model-traces
+          if-no-files-found: ignore
+
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v7
         with:
@@ -187,6 +189,7 @@ jobs:
   spec:
     name: Quint specs
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -196,11 +199,16 @@ jobs:
           cache: npm
           cache-dependency-path: spec/package-lock.json
 
-      - name: Cache Apalache, TLC and the Quint evaluator
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Cache Apalache and TLC
         uses: actions/cache@v6
         with:
           path: ~/.quint
-          key: quint-${{ hashFiles('spec/package-lock.json') }}
+          key: ${{ runner.os }}-quint-apalache-${{ hashFiles('spec/package-lock.json') }}
 
       - name: Install Quint
         run: npm ci
