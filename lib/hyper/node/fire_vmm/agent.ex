@@ -103,7 +103,6 @@ defmodule Hyper.Node.FireVMM.Agent do
   defp outcome({:error, reason}) when is_atom(reason), do: reason
   defp outcome({:error, {reason, _detail}}) when is_atom(reason), do: reason
   defp outcome({:error, %GRPC.RPCError{}}), do: :grpc_error
-  defp outcome({:error, _reason}), do: :error
 
   @spec call(pid(), ExecRequest.t(), non_neg_integer(), integer()) :: result()
   defp call(conn, req, timeout, deadline) do
