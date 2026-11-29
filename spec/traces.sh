@@ -19,6 +19,7 @@ node_modules/.bin/quint run id_pool.qnt \
   --max-samples 200 \
   --max-steps 80 \
   --seed "$seed" \
+  --verbosity 0 \
   --out-itf "$out/id_pool_{seq}.itf.json"
 
 echo "id_pool traces: QUINT_SEED=$seed"
