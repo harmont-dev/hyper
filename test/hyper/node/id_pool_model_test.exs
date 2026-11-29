@@ -10,29 +10,33 @@ defmodule Hyper.Node.IdPoolModelTest do
   @world "id_pool_replay::id_pool::world"
   @down_timeout_ms 5_000
   @pools [users: {Users, {:new}, :free}, net: {Net, :claim, :release}]
+  @model_actions ~w(claimId releaseId spawnVm bindOwner vmExits vmRespawns deliverMessage)
 
   for {name, {mod, claim_msg, release_tag}} <- @pools do
     test "#{name}: every model trace replays against the real pool" do
       wire = {unquote(mod), unquote(Macro.escape(claim_msg)), unquote(release_tag)}
-
-      for path <- traces() do
-        [first | rest] = path |> File.read!() |> Jason.decode!() |> Map.fetch!("states")
-        start = %{pool: new_pool(unquote(mod)), refs: %{}, pids: %{}, pre: world(first)}
-
-        finish =
-          rest
-          |> Enum.with_index(1)
-          |> Enum.reduce(start, fn {state, index}, sim ->
-            action = state["mbt::actionTaken"]
-
-            located("#{path}: step #{index} (#{action})", fn ->
-              advance(sim, action, state, wire)
-            end)
-          end)
-
-        Enum.each(Map.values(finish.pids), &Process.exit(&1, :kill))
-      end
+      replayed = traces() |> Enum.flat_map(&replay_trace(&1, wire)) |> MapSet.new()
+      assert replayed == MapSet.new(@model_actions)
     end
+  end
+
+  defp replay_trace(path, {mod, _claim_msg, _release_tag} = wire) do
+    [first | rest] = path |> File.read!() |> Jason.decode!() |> Map.fetch!("states")
+    start = %{pool: new_pool(mod), refs: %{}, pids: %{}, pre: world(first)}
+
+    finish =
+      rest
+      |> Enum.with_index(1)
+      |> Enum.reduce(start, fn {state, index}, sim ->
+        action = state["mbt::actionTaken"]
+
+        located("#{path}: step #{index} (#{action})", fn ->
+          advance(sim, action, state, wire)
+        end)
+      end)
+
+    Enum.each(Map.values(finish.pids), &Process.exit(&1, :kill))
+    Enum.map(rest, & &1["mbt::actionTaken"])
   end
 
   defp advance(sim, action, state, wire) do

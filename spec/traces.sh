@@ -10,6 +10,7 @@ cd "$(dirname "$0")"
 
 rm -f "$out"/id_pool_*.itf.json
 
+echo "id_pool traces: QUINT_SEED=$seed"
 node_modules/.bin/quint run id_pool.qnt \
   --main id_pool_replay \
   --step stepTransientRestart \
@@ -22,5 +23,3 @@ node_modules/.bin/quint run id_pool.qnt \
   --verbosity 0 \
   --backend typescript \
   --out-itf "$out/id_pool_{seq}.itf.json"
-
-echo "id_pool traces: QUINT_SEED=$seed"
