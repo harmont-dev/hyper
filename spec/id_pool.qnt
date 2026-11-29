@@ -240,3 +240,7 @@ module id_pool {
 module id_pool_small {
   import id_pool(MAX_ID = 1, ATTEMPTS = Set(0, 1, 2), MAX_RESTARTS = 1).*
 }
+
+module id_pool_replay {
+  import id_pool(MAX_ID = 3, ATTEMPTS = 0.to(7), MAX_RESTARTS = 2).*
+}

@@ -6,8 +6,9 @@ defmodule Hyper.Node.IdPoolModelTest do
   @moduletag :model
 
   @min 50_000
-  @model_max_id 1
-  @world "id_pool_small::id_pool::world"
+  @model_max_id 3
+  @world "id_pool_replay::id_pool::world"
+  @down_timeout_ms 5_000
   @pools [users: {Users, {:new}, :free}, net: {Net, :claim, :release}]
 
   for {name, {mod, claim_msg, release_tag}} <- @pools do
@@ -16,26 +17,17 @@ defmodule Hyper.Node.IdPoolModelTest do
 
       for path <- traces() do
         [first | rest] = path |> File.read!() |> Jason.decode!() |> Map.fetch!("states")
-
-        start = %{
-          pool: new_pool(unquote(mod)),
-          refs: %{},
-          pids: %{},
-          model: decode(first[@world])
-        }
+        start = %{pool: new_pool(unquote(mod)), refs: %{}, pids: %{}, pre: world(first)}
 
         finish =
           rest
           |> Enum.with_index(1)
           |> Enum.reduce(start, fn {state, index}, sim ->
             action = state["mbt::actionTaken"]
-            model = decode(state[@world])
-            sim = replay(action, decode(state["mbt::nondetPicks"]), sim, model, wire)
 
-            assert abstract(sim.pool) == expected(model),
-                   "#{path}: diverged from the model at step #{index} (#{action})"
-
-            %{sim | model: model}
+            located("#{path}: step #{index} (#{action})", fn ->
+              advance(sim, action, state, wire)
+            end)
           end)
 
         Enum.each(Map.values(finish.pids), &Process.exit(&1, :kill))
@@ -43,10 +35,27 @@ defmodule Hyper.Node.IdPoolModelTest do
     end
   end
 
-  defp replay("claimId", %{"a" => {"Some", a}}, sim, model, {mod, claim_msg, _release_tag}) do
-    {:reply, reply, pool} = mod.handle_call(claim_msg, {self(), make_ref()}, sim.pool)
+  defp advance(sim, action, state, wire) do
+    post = world(state)
+    sim = replay(action, decode(state["mbt::nondetPicks"]), sim, post, wire)
+    assert abstract(sim.pool) == expected(post)
+    %{sim | pre: post}
+  end
 
-    case model["phase"][a] do
+  defp located(place, fun) do
+    fun.()
+  rescue
+    error in ExUnit.AssertionError ->
+      reraise %{error | message: "#{place}: #{error.message}"}, __STACKTRACE__
+
+    error ->
+      reraise "#{place}: #{Exception.message(error)}", __STACKTRACE__
+  end
+
+  defp replay("claimId", %{"a" => {"Some", a}}, sim, post, {mod, claim_msg, _release_tag}) do
+    assert {:reply, reply, pool} = mod.handle_call(claim_msg, {self(), make_ref()}, sim.pool)
+
+    case post["phase"][a] do
       {"Claimed", id} -> assert reply == {:ok, @min + id}
       {"Finished", {}} -> assert reply == {:error, :exhausted}
     end
@@ -54,51 +63,53 @@ defmodule Hyper.Node.IdPoolModelTest do
     %{sim | pool: pool}
   end
 
-  defp replay("releaseId", _picks, sim, _model, _wire), do: sim
+  defp replay("releaseId", _picks, sim, _post, _wire), do: sim
 
-  defp replay("spawnVm", %{"a" => {"Some", a}}, sim, model, _wire) do
-    {"Started", %{"pid" => model_pid}} = model["phase"][a]
+  defp replay("spawnVm", %{"a" => {"Some", a}}, sim, post, _wire) do
+    assert {"Started", %{"pid" => model_pid}} = post["phase"][a]
     %{sim | pids: Map.put(sim.pids, model_pid, parked())}
   end
 
-  defp replay("bindOwner", %{"a" => {"Some", a}}, sim, model, {mod, _claim_msg, _release_tag}) do
-    {"Started", %{"id" => id, "pid" => model_pid}} = sim.model["phase"][a]
+  defp replay("bindOwner", %{"a" => {"Some", a}}, sim, post, {mod, _claim_msg, _release_tag}) do
+    assert {"Started", %{"id" => id, "pid" => model_pid}} = sim.pre["phase"][a]
     request = {:bind, @min + id, Map.fetch!(sim.pids, model_pid)}
-    {:reply, :ok, pool} = mod.handle_call(request, {self(), make_ref()}, sim.pool)
+    assert {:reply, :ok, pool} = mod.handle_call(request, {self(), make_ref()}, sim.pool)
 
-    [real_ref] = Map.keys(pool.owners) -- Map.keys(sim.pool.owners)
-    [model_ref] = Map.keys(model["pool"]["owners"]) -- Map.keys(sim.model["pool"]["owners"])
+    assert [real_ref] = Map.keys(pool.owners) -- Map.keys(sim.pool.owners)
+    assert [model_ref] = Map.keys(post["pool"]["owners"]) -- Map.keys(sim.pre["pool"]["owners"])
 
     %{sim | pool: pool, refs: Map.put(sim.refs, model_ref, real_ref)}
   end
 
-  defp replay("vmExits", %{"pid" => {"Some", model_pid}}, sim, _model, _wire) do
-    Process.exit(Map.fetch!(sim.pids, model_pid), :kill)
+  defp replay("vmExits", %{"pid" => {"Some", model_pid}}, sim, _post, _wire) do
+    send(Map.fetch!(sim.pids, model_pid), :stop)
     sim
   end
 
-  defp replay("vmRespawns", %{"pid" => {"Some", model_pid}}, sim, model, _wire) do
+  defp replay("vmRespawns", %{"pid" => {"Some", model_pid}}, sim, post, _wire) do
     Process.exit(Map.fetch!(sim.pids, model_pid), :kill)
-    [respawned] = MapSet.to_list(MapSet.difference(model["alive"], sim.model["alive"]))
+    assert [respawned] = MapSet.to_list(MapSet.difference(post["alive"], sim.pre["alive"]))
     %{sim | pids: Map.put(sim.pids, respawned, parked())}
   end
 
-  defp replay("deliverMessage", _picks, sim, _model, {mod, _claim_msg, release_tag}) do
-    {:noreply, pool} =
-      case hd(sim.model["pool"]["mailbox"]) do
-        {"Free", id} ->
-          mod.handle_cast({release_tag, @min + id}, sim.pool)
-
-        {"Down", model_ref} ->
-          real_ref = Map.fetch!(sim.refs, model_ref)
-          down = assert_receive {:DOWN, ^real_ref, :process, _owner, _reason}
-          mod.handle_info(down, sim.pool)
-      end
-
+  defp replay("deliverMessage", _picks, sim, _post, {mod, _claim_msg, release_tag}) do
+    message = hd(sim.pre["pool"]["mailbox"])
+    assert {:noreply, pool} = deliver(message, sim, mod, release_tag)
     %{sim | pool: pool}
   end
 
-  defp parked, do: spawn(fn -> Process.sleep(:infinity) end)
+  defp deliver({"Free", id}, sim, mod, release_tag),
+    do: mod.handle_cast({release_tag, @min + id}, sim.pool)
+
+  defp deliver({"Down", model_ref}, sim, mod, _release_tag) do
+    real_ref = Map.fetch!(sim.refs, model_ref)
+    down = assert_receive {:DOWN, ^real_ref, :process, _owner, _reason}, @down_timeout_ms
+    mod.handle_info(down, sim.pool)
+  end
+
+  defp parked, do: spawn(fn -> receive(do: (:stop -> :ok)) end)
+
+  defp world(state), do: state |> Map.fetch!(@world) |> decode()
 
   defp abstract(pool) do
     %{
