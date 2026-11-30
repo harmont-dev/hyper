@@ -3,6 +3,8 @@ defmodule Hyper do
   `Hyper` is a distrubuted elixir virtual machine orchestrator.
   """
 
+  use OpenTelemetryDecorator
+
   defmodule Layer do
     @moduledoc "A content-addressed image layer."
     @type id :: String.t()
@@ -17,9 +19,11 @@ defmodule Hyper do
   """
   @spec create_vm(Hyper.Vm.Spec.t()) :: {:ok, Hyper.Vm.t()} | {:error, term()}
   def create_vm(%Hyper.Vm.Spec{} = spec) do
-    with {:ok, arch} <- resolve_arch(spec.arch) do
+    with {:ok, arch} <- resolve_arch(spec.arch),
+         {:ok, guest_services} <- Hyper.GuestService.resolve_all(spec.guest_services),
+         :ok <- fits_disk(spec.img_id, spec.type) do
       vm_id = Hyper.Vm.Id.generate()
-      spec = %{spec | arch: arch}
+      spec = %{spec | arch: arch, guest_services: guest_services}
       instance_spec = Hyper.Vm.Instance.spec(spec.type)
 
       start_fun = fn -> Hyper.Node.start_image_vm(vm_id, spec) end
@@ -28,16 +32,26 @@ defmodule Hyper do
       # Rank candidates by how many of the image's layer bytes they already
       # have mounted; a fork's freshly published delta is resident nowhere yet,
       # so its parent's base layers dominate the score — which is the point.
-      case Hyper.Img.Db.Image.chain_sizes(spec.img_id) do
-        [] ->
-          {:error, :unknown_image}
+      layers = Hyper.Img.Db.Image.chain_sizes(spec.img_id)
 
-        layers ->
-          case Hyper.Cluster.Scheduler.run(instance_spec, layers, start_fun, stop_fun) do
-            {:ok, {_node, pid}} -> {:ok, pid}
-            {:error, _} = err -> err
-          end
+      case Hyper.Cluster.Scheduler.run(instance_spec, layers, start_fun, stop_fun) do
+        {:ok, {_node, pid}} -> {:ok, pid}
+        {:error, _} = err -> err
       end
+    end
+  end
+
+  @spec fits_disk(Hyper.Img.id(), Hyper.Vm.Instance.t()) ::
+          :ok
+          | {:error, :unknown_image}
+          | {:error, {:image_exceeds_disk, Unit.Information.t(), Hyper.Vm.Instance.t()}}
+  defp fits_disk(img_id, type) do
+    disk = Hyper.Vm.Instance.spec(type).disk
+
+    with {:ok, size} <- Hyper.Img.Db.Image.device_size(img_id) do
+      if Unit.Information.as_bytes(size) <= Unit.Information.as_bytes(disk),
+        do: :ok,
+        else: {:error, {:image_exceeds_disk, size, type}}
     end
   end
 
@@ -94,8 +108,9 @@ defmodule Hyper do
   @spec route(node(), Hyper.Vm.Id.t(), [String.t()], keyword()) ::
           {:ok, %{stdout: binary(), stderr: binary(), exit_code: integer()}}
           | {:error, term()}
+  @decorate with_span("Hyper.exec", include: [:node, :vm_id])
   defp route(node, vm_id, argv, opts) do
-    :erpc.call(node, Hyper.Node, :exec, [vm_id, argv, opts])
+    Hyper.Rpc.call(node, Hyper.Node, :exec, [vm_id, argv, opts])
   catch
     :error, {:erpc, _} -> {:error, :node_unreachable}
   end
@@ -135,7 +150,7 @@ defmodule Hyper do
   defp unflushed_on(nil, _vm_id), do: Unit.Time.zero()
 
   defp unflushed_on(node, vm_id) do
-    :erpc.call(node, Hyper.Node, :unflushed_usage, [vm_id])
+    Hyper.Rpc.call(node, Hyper.Node, :unflushed_usage, [vm_id])
   catch
     :error, {:erpc, _} -> Unit.Time.zero()
   end
@@ -173,7 +188,7 @@ defmodule Hyper do
   @spec address_on(node(), Hyper.Vm.Id.t()) ::
           {:ok, :inet.ip6_address()} | {:error, :not_found | :node_unreachable}
   defp address_on(node, vm_id) do
-    :erpc.call(node, Hyper.Node, :address, [vm_id])
+    Hyper.Rpc.call(node, Hyper.Node, :address, [vm_id])
   catch
     :error, {:erpc, _} -> {:error, :node_unreachable}
   end
@@ -198,7 +213,7 @@ defmodule Hyper do
   def stop_vm(vm_id) when is_binary(vm_id) do
     case Hyper.Cluster.Routing.supervisor_of(vm_id) do
       nil -> {:error, :not_found}
-      pid -> :erpc.call(node(pid), Hyper.Node, :stop_image_vm, [pid])
+      pid -> Hyper.Rpc.call(node(pid), Hyper.Node, :stop_image_vm, [pid])
     end
   catch
     :error, {:erpc, _} -> {:error, :machine_unreachable}
@@ -216,7 +231,7 @@ defmodule Hyper do
   def set_vm_firewall(vm_id, %Hyper.Vm.Firewall{} = firewall) when is_binary(vm_id) do
     case Hyper.Cluster.Routing.supervisor_of(vm_id) do
       nil -> {:error, :not_found}
-      pid -> :erpc.call(node(pid), Hyper.Node.FireVMM.State, :set_firewall, [vm_id, firewall])
+      pid -> Hyper.Rpc.call(node(pid), Hyper.Node.FireVMM.State, :set_firewall, [vm_id, firewall])
     end
   catch
     :error, {:erpc, _} -> {:error, :machine_unreachable}
@@ -248,7 +263,7 @@ defmodule Hyper do
   """
   @spec id(Hyper.Vm.t()) :: Hyper.Vm.Id.t() | nil
   def id(pid) when is_pid(pid) do
-    :erpc.call(node(pid), Hyper.Cluster.Routing, :id_for, [pid])
+    Hyper.Rpc.call(node(pid), Hyper.Cluster.Routing, :id_for, [pid])
   catch
     :error, {:erpc, _} -> nil
   end

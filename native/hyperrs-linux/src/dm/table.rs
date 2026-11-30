@@ -17,6 +17,7 @@ pub enum DmTable {
     ThinPool(ThinPoolTable),
     /// `thin`: a thinly provisioned device inside a pool.
     Thin(ThinTable),
+    Padded(PaddedTable),
 }
 
 /// Which table argument a [`DevPath`] operand fills.
@@ -66,6 +67,17 @@ pub struct LinearTable {
 
 #[derive(Debug, Clone, PartialEq, Eq, Display)]
 #[display(
+    "0 {origin_sectors} linear {origin} 0\n{origin_sectors} {} zero",
+    sectors.saturating_sub(*origin_sectors)
+)]
+pub struct PaddedTable {
+    pub sectors: u64,
+    pub origin_sectors: u64,
+    pub origin: Origin,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Display)]
+#[display(
     "0 {sectors} snapshot {origin} {} {persistence} {chunk}",
     cow.as_path().display()
 )]
@@ -77,9 +89,20 @@ pub struct SnapshotTable {
     pub chunk: u64,
 }
 
+/// What a thin-pool does with writes once its data device is full.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display, strum::EnumString)]
+pub enum NoSpace {
+    /// `queue_if_no_space` (the default): hold writes until the pool grows or `no_space_timeout`.
+    #[strum(serialize = "0")]
+    Queue,
+    /// `error_if_no_space`: fail writes at once.
+    #[strum(serialize = "1 error_if_no_space")]
+    Error,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Display)]
 #[display(
-    "0 {sectors} thin-pool {} {} {block_sectors} {low_water}",
+    "0 {sectors} thin-pool {} {} {block_sectors} {low_water} {no_space}",
     metadata.as_path().display(),
     data.as_path().display()
 )]
@@ -89,6 +112,7 @@ pub struct ThinPoolTable {
     pub data: DevPath,
     pub block_sectors: u64,
     pub low_water: u64,
+    pub no_space: NoSpace,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Display)]
@@ -121,6 +145,9 @@ pub enum ParseTableError {
     /// A snapshot `<persistent?>` flag other than `P` or `N`.
     #[error("snapshot persistence must be `P` or `N`")]
     Persistence(#[from] strum::ParseError),
+    /// Thin-pool feature args other than none or `error_if_no_space`.
+    #[error("thin-pool feature args must be `0` or `1 error_if_no_space`")]
+    NoSpace(#[source] strum::ParseError),
     /// A thin device id that is not a 24-bit integer.
     #[error(transparent)]
     ThinId(#[from] ParseThinIdError),
@@ -130,7 +157,8 @@ impl DmTable {
     /// The non-dm block device operands, each with the table argument it fills.
     pub fn paths(&self) -> impl Iterator<Item = (Role, &DevPath)> {
         let (origin, first, second) = match self {
-            DmTable::Linear(LinearTable { origin, .. }) => (Some(origin), None, None),
+            DmTable::Linear(LinearTable { origin, .. })
+            | DmTable::Padded(PaddedTable { origin, .. }) => (Some(origin), None, None),
             DmTable::Snapshot(SnapshotTable { origin, cow, .. }) => {
                 (Some(origin), Some((Role::Cow, cow)), None)
             }
@@ -150,7 +178,8 @@ impl DmTable {
     /// [`Self::paths`], mutably.
     pub fn paths_mut(&mut self) -> impl Iterator<Item = (Role, &mut DevPath)> {
         let (origin, first, second) = match self {
-            DmTable::Linear(LinearTable { origin, .. }) => (Some(origin), None, None),
+            DmTable::Linear(LinearTable { origin, .. })
+            | DmTable::Padded(PaddedTable { origin, .. }) => (Some(origin), None, None),
             DmTable::Snapshot(SnapshotTable { origin, cow, .. }) => {
                 (Some(origin), Some((Role::Cow, cow)), None)
             }
@@ -171,6 +200,7 @@ impl DmTable {
     pub fn devices(&self) -> impl Iterator<Item = &DmName> {
         let (first, second) = match self {
             DmTable::Linear(LinearTable { origin, .. })
+            | DmTable::Padded(PaddedTable { origin, .. })
             | DmTable::Snapshot(SnapshotTable { origin, .. }) => {
                 (origin.try_unwrap_device_ref().ok(), None)
             }
@@ -205,6 +235,21 @@ impl FromStr for DmTable {
                 sectors: sectors.parse()?,
                 origin: origin.parse()?,
             }),
+            ["0", head, "linear", origin, "0", tail_start, tail, "zero"] => {
+                let origin_sectors: u64 = head.parse()?;
+                let sectors = tail
+                    .parse::<u64>()?
+                    .checked_add(origin_sectors)
+                    .filter(|&sectors| {
+                        sectors > origin_sectors && tail_start.parse() == Ok(origin_sectors)
+                    })
+                    .ok_or_else(|| ParseTableError::Malformed(s.into()))?;
+                DmTable::Padded(PaddedTable {
+                    sectors,
+                    origin_sectors,
+                    origin: origin.parse()?,
+                })
+            }
             ["0", sectors, "snapshot", origin, cow, persistence, chunk] => {
                 DmTable::Snapshot(SnapshotTable {
                     sectors: sectors.parse()?,
@@ -214,13 +259,17 @@ impl FromStr for DmTable {
                     chunk: chunk.parse()?,
                 })
             }
-            ["0", sectors, "thin-pool", metadata, data, block_sectors, low_water] => {
+            ["0", sectors, "thin-pool", metadata, data, block_sectors, low_water, ref features @ ..] => {
                 DmTable::ThinPool(ThinPoolTable {
                     sectors: sectors.parse()?,
                     metadata: metadata.parse()?,
                     data: data.parse()?,
                     block_sectors: block_sectors.parse()?,
                     low_water: low_water.parse()?,
+                    no_space: features
+                        .join(" ")
+                        .parse()
+                        .map_err(ParseTableError::NoSpace)?,
                 })
             }
             ["0", sectors, "thin", pool, id, ref origin @ ..] if origin.len() <= 1 => {
@@ -239,8 +288,8 @@ impl FromStr for DmTable {
 #[cfg(test)]
 mod tests {
     use super::{
-        DevPath, DmTable, LinearTable, Origin, ParseTableError, Persistence, SnapshotTable,
-        ThinPoolTable, ThinTable,
+        DevPath, DmTable, LinearTable, NoSpace, Origin, PaddedTable, ParseTableError, Persistence,
+        Role, SnapshotTable, ThinPoolTable, ThinTable,
     };
     use crate::dm::{DmName, ThinId};
     use proptest::prelude::*;
@@ -280,6 +329,10 @@ mod tests {
         prop_oneof![Just(Persistence::Persistent), Just(Persistence::Transient)]
     }
 
+    fn no_space() -> impl Strategy<Value = NoSpace> {
+        prop_oneof![Just(NoSpace::Queue), Just(NoSpace::Error)]
+    }
+
     fn table() -> impl Strategy<Value = DmTable> {
         prop_oneof![
             (any::<u64>(), origin())
@@ -293,17 +346,26 @@ mod tests {
                     chunk,
                 })
             ),
-            (any::<u64>(), file(), file(), any::<u64>(), any::<u64>()).prop_map(
-                |(sectors, metadata, data, block_sectors, low_water)| {
-                    DmTable::ThinPool(ThinPoolTable {
-                        sectors,
-                        metadata,
-                        data,
-                        block_sectors,
-                        low_water,
-                    })
-                }
-            ),
+            (
+                any::<u64>(),
+                file(),
+                file(),
+                any::<u64>(),
+                any::<u64>(),
+                no_space()
+            )
+                .prop_map(
+                    |(sectors, metadata, data, block_sectors, low_water, no_space)| {
+                        DmTable::ThinPool(ThinPoolTable {
+                            sectors,
+                            metadata,
+                            data,
+                            block_sectors,
+                            low_water,
+                            no_space,
+                        })
+                    }
+                ),
             (
                 any::<u64>(),
                 dm_name(),
@@ -316,6 +378,21 @@ mod tests {
                     id,
                     origin,
                 })),
+            (0..u64::MAX, origin())
+                .prop_flat_map(|(origin_sectors, origin)| {
+                    (
+                        origin_sectors + 1..=u64::MAX,
+                        Just(origin_sectors),
+                        Just(origin),
+                    )
+                })
+                .prop_map(|(sectors, origin_sectors, origin)| {
+                    DmTable::Padded(PaddedTable {
+                        sectors,
+                        origin_sectors,
+                        origin,
+                    })
+                }),
         ]
     }
 
@@ -349,6 +426,38 @@ mod tests {
         prop_assert_eq!(devices, mapper);
     }
 
+    #[proptest]
+    fn paths_are_exactly_the_backing_file_operands(#[strategy(table())] t: DmTable) {
+        let rendered = t.to_string();
+        let files: Vec<&str> = rendered
+            .split_whitespace()
+            .filter(|tok| tok.starts_with('/') && !tok.starts_with("/dev/mapper/"))
+            .collect();
+        let paths: Vec<String> = t
+            .paths()
+            .map(|(_, p)| p.as_path().display().to_string())
+            .collect();
+        prop_assert_eq!(paths, files);
+    }
+
+    #[proptest]
+    fn paths_mut_rewrites_exactly_the_operands_paths_reads(#[strategy(table())] mut t: DmTable) {
+        let roles: Vec<Role> = t.paths().map(|(role, _)| role).collect();
+        for (i, (_, path)) in t.paths_mut().enumerate() {
+            *path = PathBuf::from(format!("/rewritten/{i}")).try_into().unwrap();
+        }
+        let rewritten: Vec<(Role, String)> = t
+            .paths()
+            .map(|(role, p)| (role, p.as_path().display().to_string()))
+            .collect();
+        let expected: Vec<(Role, String)> = roles
+            .into_iter()
+            .enumerate()
+            .map(|(i, role)| (role, format!("/rewritten/{i}")))
+            .collect();
+        prop_assert_eq!(rewritten, expected);
+    }
+
     #[rstest]
     #[case::unsupported_target("0 100 crypt /dev/loop0 /srv/hyper/a")]
     #[case::nonzero_linear_offset("0 100 linear /srv/hyper/a 8")]
@@ -362,6 +471,16 @@ mod tests {
     #[case::loop_as_pool("0 100 thin /dev/loop0 0")]
     #[case::thin_id_past_24_bits("0 100 thin /dev/mapper/pool 16777216")]
     #[case::two_origins("0 100 thin /dev/mapper/pool 0 /dev/loop0 /dev/loop1")]
+    #[case::pool_without_feature_count("0 100 thin-pool /srv/hyper/m /srv/hyper/d 128 0")]
+    #[case::pool_feature_count_without_args("0 100 thin-pool /srv/hyper/m /srv/hyper/d 128 0 1")]
+    #[case::unsupported_pool_feature(
+        "0 100 thin-pool /srv/hyper/m /srv/hyper/d 128 0 1 skip_block_zeroing"
+    )]
+    #[case::empty_zero_tail("0 100 linear /srv/hyper/a 0\n100 0 zero")]
+    #[case::gap_before_the_zero_tail("0 100 linear /srv/hyper/a 0\n108 8 zero")]
+    #[case::overlapping_zero_tail("0 100 linear /srv/hyper/a 0\n92 8 zero")]
+    #[case::zero_tail_past_u64("0 100 linear /srv/hyper/a 0\n100 18446744073709551600 zero")]
+    #[case::zero_tail_first("0 8 zero\n8 100 linear /srv/hyper/a 0")]
     #[case::control_device("0 100 linear /dev/mapper/control 0")]
     #[case::empty("")]
     #[case::garbage("garbage")]

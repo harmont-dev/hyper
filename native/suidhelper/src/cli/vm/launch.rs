@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Spawn a jailer instance.
 
+use super::claim::{PinError, SocketPin};
 use super::teardown::{Teardown, TeardownError};
-use super::VmOut;
+use super::{VmOut, GUEST_LINK, GUEST_SOCKET};
 use crate::cli::{MapperPath, Op};
 use crate::config::{BinError, Config, NetUnconfigured};
 use crate::dm::HyperDmName;
@@ -11,14 +12,18 @@ use crate::lock::{Locks, LocksError};
 use crate::net::firewall::Firewall;
 use crate::net::vm::VmNetError;
 use crate::net::NetId;
-use hyperrs_firecracker::jailer::chroot::{BuildError, JailLayout, KernelError, KernelImage};
+use hyperrs_firecracker::jailer::chroot::{
+    BuildError, JailLayout, KernelError, KernelImage, LinkError,
+};
 use hyperrs_firecracker::jailer::{CgroupLimits, Jailer};
 use hyperrs_firecracker::VmId;
-use hyperrs_fs::dir::DirError;
+use hyperrs_fs::dir::{DirError, SafeDir};
+use hyperrs_fs::file::{self, OpenFlags};
 use hyperrs_fs::path::{IsAbsolute, SafePath, SafePathBuf, StrictComponent, StrictComponents};
 use hyperrs_linux::dm::OpenDeviceError;
 use hyperrs_linux::net::nft::Nft;
 use hyperrs_process::privilege::{PrivilegeError, Unprivileged};
+use nix::errno::Errno;
 use serde::Deserialize;
 use serde_with::serde_as;
 use thiserror::Error as ThisError;
@@ -39,6 +44,10 @@ pub enum LaunchError {
     Device(#[from] OpenDeviceError),
     #[error(transparent)]
     Build(#[from] BuildError),
+    #[error("guest socket: {0}")]
+    GuestSocket(#[from] PinError),
+    #[error("guest socket: {0}")]
+    GuestLink(#[from] LinkError),
     #[error(transparent)]
     Privilege(#[from] PrivilegeError),
     #[error(transparent)]
@@ -80,6 +89,11 @@ impl Op for Launch {
         let uid = range.uid(self.uid)?;
         let gid = range.gid(self.gid)?;
         let kernel = KernelImage::open(&self.kernel)?;
+        let guest_socket = match SafeDir::open(&config.socket_dir(), OpenFlags::RDONLY) {
+            Ok(dir) => SocketPin::new(&self.id, GUEST_SOCKET).open(&dir),
+            Err(file::ValidationError::Open(Errno::ENOENT)) => Ok(None),
+            Err(e) => Err(PinError::Open(e)),
+        }?;
 
         let layout = JailLayout::new(&jail_base, &self.id);
         let api_sock =
@@ -96,12 +110,14 @@ impl Op for Launch {
         let staged = (|| -> Result<_, LaunchError> {
             let root = token.elevate()?;
             let device = self.device.open()?;
-            layout
-                .create_root()?
-                .builder(JailOwner { uid, gid }.into())
+            let jail = layout.create_root()?;
+            jail.builder(JailOwner { uid, gid }.into())
                 .kernel(&kernel)
                 .rootfs(&device)
                 .build()?;
+            if let Some(socket) = &guest_socket {
+                jail.link_socket(socket, GUEST_LINK, gid.into())?;
+            }
             Ok(teardown
                 .net()
                 .prepare(
@@ -169,11 +185,16 @@ mod tests {
     #[rstest]
     #[case::unlimited(limits(json!({})), true)]
     #[case::memory_max(limits(json!({"memory_max": 1_048_576})), true)]
+    #[case::memory_high(limits(json!({"memory_high": 1_048_576})), true)]
+    #[case::memory_high_below_max(limits(json!({"memory_high": 1_048_575, "memory_max": 1_048_576})), true)]
     #[case::cpu_max(limits(json!({"cpu_max": {"quota_us": 50_000, "period_us": 100_000}})), true)]
     #[case::all_minimal(limits(json!({"memory_max": 1, "cpu_max": {"quota_us": 1, "period_us": 1}})), true)]
     #[case::explicit_nulls(limits(json!({"memory_max": null, "cpu_max": null})), true)]
     #[case::no_limits(json!({"limits": null}), false)]
     #[case::zero_memory(limits(json!({"memory_max": 0})), false)]
+    #[case::zero_memory_high(limits(json!({"memory_high": 0})), false)]
+    #[case::memory_high_at_max(limits(json!({"memory_high": 1_048_576, "memory_max": 1_048_576})), false)]
+    #[case::memory_high_above_max(limits(json!({"memory_high": 1_048_577, "memory_max": 1_048_576})), false)]
     #[case::negative_memory(limits(json!({"memory_max": -1})), false)]
     #[case::string_memory(limits(json!({"memory_max": "max"})), false)]
     #[case::memory_past_u64(limits(json!({"memory_max": 18_446_744_073_709_551_616_f64})), false)]

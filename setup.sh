@@ -42,7 +42,14 @@ info "OS packages"
 sudo apt-get update
 sudo apt-get install -y \
   coreutils e2fsprogs libc-bin lvm2 nftables skopeo \
-  thin-provisioning-tools util-linux "linux-modules-extra-$(uname -r)"
+  thin-provisioning-tools util-linux
+
+modules_extra="linux-modules-extra-$(uname -r)"
+if apt-cache show "${modules_extra}" >/dev/null 2>&1; then
+  sudo apt-get install -y "${modules_extra}"
+else
+  info "${modules_extra} is not available; relying on the kernel's base modules"
+fi
 
 info "device-mapper modules"
 # -a is load-bearing: without it modprobe reads the 2nd+ names as module
