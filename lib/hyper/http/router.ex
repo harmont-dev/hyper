@@ -37,11 +37,11 @@ defmodule Hyper.Http.Router do
 
   plug(:dispatch)
 
-  get "/health" do
+  get "/healthz" do
     send_json_response(conn, 200, %{status: "Hyper System is live"})
   end
 
-  get "/ready" do
+  get "/readyz" do
     case Hyper.Http.Server.ready() do
       :ok ->
         send_json_response(conn, 200, %{status: "Hyper System DB and Cluster are ready"})
@@ -67,8 +67,8 @@ defmodule Hyper.Http.Router do
     page_token = Map.get(params, "page_token", "")
 
     case Hyper.Http.Server.list_vms(page_size, page_token) do
-      {:ok, vms, next_token} ->
-        send_json_response(conn, 200, %{vms: vms, next_page_token: next_token})
+      {:ok, vm_ids, next_token} ->
+        send_json_response(conn, 200, %{vms: vm_ids, next_page_token: next_token})
 
       {:error, bad_page_token} ->
         send_json_response(conn, 400, %{

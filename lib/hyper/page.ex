@@ -1,8 +1,8 @@
-defmodule Hyper.Grpc.Page do
+defmodule Hyper.Page do
   @moduledoc """
   Generic keyset pagination over an in-memory collection. Pure: given the full
   unordered list of resources, a requested page size, an opaque cursor token,
-  and a `Hyper.Grpc.Pageable` module describing how a resource is ordered,
+  and a `Hyper.Pageable` module describing how a resource is ordered,
   returns one deterministic page plus the token for the next page.
 
   Keyset (cursor-by-`Pageable.cursor/1`), not offset: elements appearing or
@@ -19,7 +19,7 @@ defmodule Hyper.Grpc.Page do
   @doc """
   One page of `entries` after the cursor in `page_token`, plus the next token.
 
-  `pageable` is a module implementing `Hyper.Grpc.Pageable`; its `cursor/1`
+  `pageable` is a module implementing `Hyper.Pageable`; its `cursor/1`
   orders the collection and its `default_page_size/0` / `max_page_size/0` bound
   the page size. `page_size <= 0` selects the default; larger than the max is
   capped. A `page_token` that is not a token this module issued yields

@@ -15,17 +15,25 @@ defmodule Hyper.Http.Server do
   end
 
   def list_vms(page_size, page_token \\ "") do
-    case Hyper.Grpc.Page.paginate(
+    case Application.get_env(:hyper, __MODULE__, [])[:list_vms] do
+      fun when is_function(fun, 2) -> fun.(page_size, page_token)
+      _ -> _list_vms(page_size, page_token)
+    end
+  end
+
+  defp _list_vms(page_size, page_token) do
+
+    case Hyper.Page.paginate(
            Hyper.Cluster.Routing.all(),
            page_size,
            page_token,
-           Hyper.Grpc.Pageable.Vm
+           Hyper.Pageable.Vm
          ) do
       {:ok, {page, next}} ->
         {:ok,
          Enum.map(
            page,
-           fn {vm_id, node} -> %{vm_id: vm_id, node: to_string(node)} end
+           fn {vm_id, _node} -> %{vm_id: vm_id} end
          ), next}
 
       {:error, bad_page_token} ->

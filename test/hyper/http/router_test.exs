@@ -1,5 +1,5 @@
 defmodule Hyper.Http.RouterTest do
-  use ExUnit.Case, async: true
+  use ExUnit.Case, async: false
   import Plug.Test
 
   alias Hyper.Http.Router
@@ -15,7 +15,7 @@ defmodule Hyper.Http.RouterTest do
   test "Hyper System is live" do
     conn =
       :get
-      |> conn("/health")
+      |> conn("/healthz")
       |> Router.call(@opts)
 
     assert conn.state == :sent
@@ -29,7 +29,7 @@ defmodule Hyper.Http.RouterTest do
 
     conn =
       :get
-      |> conn("/ready")
+      |> conn("/readyz")
       |> Router.call(@opts)
 
     assert conn.status == 200
@@ -46,7 +46,7 @@ defmodule Hyper.Http.RouterTest do
 
     conn =
       :get
-      |> conn("/ready")
+      |> conn("/readyz")
       |> Router.call(@opts)
 
     assert conn.status == 503
@@ -63,7 +63,7 @@ defmodule Hyper.Http.RouterTest do
 
     conn =
       :get
-      |> conn("/ready")
+      |> conn("/readyz")
       |> Router.call(@opts)
 
     assert conn.status == 503
@@ -83,42 +83,42 @@ defmodule Hyper.Http.RouterTest do
     assert conn.status == 404
   end
 
-  test "/v1/vms returns the page as JSON" do
+  test "/v0/vms returns the page as JSON" do
     Application.put_env(:hyper, Hyper.Http.Server,
       list_vms: fn
-        2, "tok" -> {:ok, [%{vm_id: "vm-1", node: "node_a"}], "next"}
+        2, "tok" -> {:ok, [%{vm_id: "vm-1"}], "next"}
         _, _ -> {:ok, [], ""}
       end
     )
 
     conn =
       :get
-      |> conn("/v1/vms?page_size=2&page_token=tok")
+      |> conn("/v0/vms", %{page_size: 2, page_token: "tok"})
       |> Router.call(@opts)
 
     assert conn.status == 200
 
     assert Jason.decode!(conn.resp_body) == %{
-             "vms" => [%{"vm_id" => "vm-1", "node" => "node_a"}],
+             "vms" => [%{"vm_id" => "vm-1"}],
              "next_page_token" => "next"
            }
   end
 
-  test "/v1/vms returns 400" do
+  test "/v0/vms returns 400" do
     Application.put_env(:hyper, Hyper.Http.Server,
       list_vms: fn
-        2, "bogus_token" -> {:error, :bad_page_token}
+        2, "bogus_token" -> {:error, "29bee526-4d8d-4230-b3c9-c8e9f2c64896"}
         _, _ -> {:ok, [], ""}
       end
     )
 
     conn =
       :get
-      |> conn("/v1/vms?page_token=bogus")
+      |> conn("/v0/vms", %{page_size: 2, page_token: "bogus_token"})
       |> Router.call(@opts)
 
     assert conn.status == 400
-    assert Jason.decode!(conn.resp_body) == %{"error" => "bad_page_token"}
+    assert Jason.decode!(conn.resp_body) == %{"error" => "Could not fetch VMs. Bad page token 29bee526-4d8d-4230-b3c9-c8e9f2c64896"}
   end
 
   # test for post errors
