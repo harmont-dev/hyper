@@ -6,6 +6,7 @@ defmodule Hyper.Node.FireVMM.GuestServicesTest do
   import ExUnit.CaptureLog
 
   alias Hyper.GuestService
+  alias Hyper.GuestService.{Conn, Relay}
   alias Hyper.Node.FireVMM.GuestServices.Listener
   alias Hyper.Node.FireVMM.Jailer
   alias Unit.Information
@@ -171,5 +172,73 @@ defmodule Hyper.Node.FireVMM.GuestServicesTest do
     for sock <- socks, do: assert(:gen_tcp.recv(sock, 0, 2_000) == {:error, :closed})
     for _ <- socks, do: assert_receive({:terminated, :shutdown})
     refute File.exists?(Jailer.host_guest_socket(@vm_id))
+  end
+
+  test "a relay carries the guest's bytes to its target, and the target's replies back" do
+    start([%GuestService{handler: {Relay, self()}}])
+    sock = guest("relay\0hello")
+
+    assert_receive {:guest_service_open, relay, %Conn{vm_id: @vm_id, service: "relay"}}
+    assert_receive {:guest_service_data, ^relay, "hello"}
+    send(relay, {:guest_service_reply, "hi"})
+    assert :gen_tcp.recv(sock, 0, 2_000) == {:ok, "hi"}
+
+    :ok = :gen_tcp.send(sock, "again")
+    assert_receive {:guest_service_data, ^relay, "again"}
+  end
+
+  test "a relay's target closing hangs up the guest" do
+    start([%GuestService{handler: {Relay, self()}}])
+    sock = guest("relay\0")
+
+    assert_receive {:guest_service_open, relay, _conn}
+    send(relay, :guest_service_close)
+    assert :gen_tcp.recv(sock, 0, 2_000) == {:error, :closed}
+  end
+
+  test "a relay reaches a target named through :global or a :via registry" do
+    name = {__MODULE__, make_ref()}
+    :yes = :global.register_name(name, self())
+    on_exit(fn -> :global.unregister_name(name) end)
+
+    start([
+      %GuestService{name: "global", handler: {Relay, {:global, name}}},
+      %GuestService{name: "via", handler: {Relay, {:via, :global, name}}}
+    ])
+
+    for service <- ["global", "via"] do
+      guest(service <> "\0hello")
+      assert_receive {:guest_service_open, relay, %Conn{service: ^service}}, 2_000
+      assert_receive {:guest_service_data, ^relay, "hello"}, 2_000
+    end
+  end
+
+  test "a relay resolves its target's name for every connection, so a restarted target is found" do
+    name = {__MODULE__, make_ref()}
+    test = self()
+    forward = fn -> receive(do: (message -> send(test, {self(), message}))) end
+    on_exit(fn -> :global.unregister_name(name) end)
+    start([%GuestService{handler: {Relay, {:global, name}}}])
+
+    for _incarnation <- 1..2 do
+      target = spawn(forward)
+      :global.re_register_name(name, target)
+      guest("relay\0")
+      assert_receive {^target, {:guest_service_open, _relay, _conn}}, 2_000
+    end
+  end
+
+  test "a relay whose target is down hangs up the guest instead of leaving it waiting" do
+    gone = spawn(fn -> :ok end)
+
+    start([
+      %GuestService{name: "gone", handler: {Relay, gone}},
+      %GuestService{name: "unregistered", handler: {Relay, {:nobody, node()}}},
+      %GuestService{name: "unnamed", handler: {Relay, {:global, {__MODULE__, make_ref()}}}}
+    ])
+
+    for name <- ["gone", "unregistered", "unnamed"] do
+      assert :gen_tcp.recv(guest(name <> "\0"), 0, 2_000) == {:error, :closed}, name
+    end
   end
 end
