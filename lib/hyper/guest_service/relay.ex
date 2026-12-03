@@ -5,19 +5,25 @@ defmodule Hyper.GuestService.Relay do
 
   alias Hyper.GuestService.{Conn, Handler}
 
-  @type target :: pid() | {atom(), node()}
-  @type state :: %{monitor: reference(), target: target()}
+  @type target :: GenServer.server()
+  @type state :: %{monitor: reference(), target: pid() | {atom(), node()}}
 
   @impl Handler
   @spec name() :: Hyper.GuestService.name()
   def name, do: "relay"
 
   @impl Handler
-  @spec init(Conn.t(), target()) :: {:ok, state()}
+  @spec init(Conn.t(), target()) :: {:ok, state()} | {:close, :no_target}
   def init(conn, target) do
-    monitor = Process.monitor(target)
-    send(target, {:guest_service_open, self(), conn})
-    {:ok, %{monitor: monitor, target: target}}
+    case GenServer.whereis(target) do
+      nil ->
+        {:close, :no_target}
+
+      resolved ->
+        monitor = Process.monitor(resolved)
+        send(resolved, {:guest_service_open, self(), conn})
+        {:ok, %{monitor: monitor, target: resolved}}
+    end
   end
 
   @impl Handler
