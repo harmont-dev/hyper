@@ -19,6 +19,7 @@ defmodule Hyper.Http.Router do
   use Plug.Router
   use Plug.ErrorHandler
 
+  require Logger
   alias Hyper.Http.Plugs.VerifyRequest
 
   plug(:match)
@@ -201,7 +202,6 @@ defmodule Hyper.Http.Router do
             output: stderr,
             exit_code: code
           })
-
         else
           send_json_response(conn, 200, %{
             status: "output is stderr",
@@ -247,10 +247,15 @@ defmodule Hyper.Http.Router do
   def handle_errors(%Plug.Conn{state: :sent} = conn, _meta), do: conn
 
   def handle_errors(
-    conn,
-    %{kind: :error, reason: %VerifyRequest.IncompleteRequestError{
-      message: msg
-    } = reason}) do
+        conn,
+        %{
+          kind: :error,
+          reason:
+            %VerifyRequest.IncompleteRequestError{
+              message: msg
+            } = _reason
+        }
+      ) do
     send_resp(conn, conn.status, msg)
   end
 
@@ -262,7 +267,7 @@ defmodule Hyper.Http.Router do
     send_resp(conn, 400, Exception.message(error))
   end
 
-  def handle_errors(conn, %{kind: kind, reason: reason, stack: stack}) do conn
+  def handle_errors(conn, %{kind: kind, reason: reason, stack: stack}) do
     Logger.error(Exception.format(kind, reason, stack))
     send_resp(conn, 500, "internal server error")
   end
