@@ -73,7 +73,7 @@ defmodule Hyper.Http.RouterTest do
            }
   end
 
-  test "returns 404" do
+  test "unknown endpoint returns 404" do
     conn =
       :get
       |> conn("/missing", "")
@@ -83,7 +83,7 @@ defmodule Hyper.Http.RouterTest do
     assert conn.status == 404
   end
 
-  test "/v0/vms returns the page as JSON" do
+  test "GET /v0/vms list_vms endpoint successfully returns the results as JSON" do
     Application.put_env(:hyper, Hyper.Http.Server,
       list_vms: fn
         2, "tok" -> {:ok, [%{vm_id: "vm-1"}], "next"}
@@ -104,7 +104,7 @@ defmodule Hyper.Http.RouterTest do
            }
   end
 
-  test "/v0/vms returns 400" do
+  test "GET /v0/vms list_vms endpoint with bad_token successfully returns 400" do
     Application.put_env(:hyper, Hyper.Http.Server,
       list_vms: fn
         2, "bogus_token" -> {:error, "29bee526-4d8d-4230-b3c9-c8e9f2c64896"}
@@ -125,4 +125,16 @@ defmodule Hyper.Http.RouterTest do
   end
 
   # test for post errors
+
+  test "POST /v0/vms successfully returns 400 when some fields are missing fields" do
+  end
+
+  test "POST /v0/vms successfully returns 201 for created_vms" do
+  end
+
+  test "POST /v0/vms successfully returns 503 for machine_unreachable" do
+  end
+
+  test "POST /v0/vms successfully returns 503 for task exit / timeout" do
+  end
 end

@@ -78,7 +78,8 @@ defmodule Hyper.Http.Router do
   end
 
   post "/v0/vms" do
-    create_vm_task = run_detached(fn -> Hyper.Http.Server.create_vm(conn) end, 5000)
+    %Plug.Conn{body_params: payload} = conn
+    create_vm_task = run_detached(fn -> Hyper.Http.Server.create_vm(payload) end, 5000)
 
     case create_vm_task do
       {:ok, result} ->

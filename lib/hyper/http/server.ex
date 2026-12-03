@@ -40,9 +40,14 @@ defmodule Hyper.Http.Server do
     end
   end
 
-  # use the create_vm , build the spec, servers/grpc line 43, mirror the create vm , return the fields if it doesn't work just return an unreachable machine or the error
-  # load image returns img_id
-  def create_vm(%Plug.Conn{body_params: payload} = _conn) do
+  def create_vm(payload) do
+    case Application.get_env(:hyper, __MODULE__, [])[:create_vm] do
+      fun when is_function(fun, 1) -> fun.(payload)
+      _ -> _create_vm(payload)
+    end
+  end
+
+  def _create_vm(payload) do
     %{
       "image" => image_ref,
       "boot_args" => boot_args,
