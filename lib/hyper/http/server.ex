@@ -22,7 +22,6 @@ defmodule Hyper.Http.Server do
   end
 
   defp _list_vms(page_size, page_token) do
-
     case Hyper.Page.paginate(
            Hyper.Cluster.Routing.all(),
            page_size,

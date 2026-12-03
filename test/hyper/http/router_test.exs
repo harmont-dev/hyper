@@ -118,7 +118,10 @@ defmodule Hyper.Http.RouterTest do
       |> Router.call(@opts)
 
     assert conn.status == 400
-    assert Jason.decode!(conn.resp_body) == %{"error" => "Could not fetch VMs. Bad page token 29bee526-4d8d-4230-b3c9-c8e9f2c64896"}
+
+    assert Jason.decode!(conn.resp_body) == %{
+             "error" => "Could not fetch VMs. Bad page token 29bee526-4d8d-4230-b3c9-c8e9f2c64896"
+           }
   end
 
   # test for post errors

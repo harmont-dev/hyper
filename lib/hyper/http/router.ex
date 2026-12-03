@@ -2,19 +2,18 @@ defmodule Hyper.Http.Router do
   @moduledoc """
   Public HTTP interface for Hyper VMs.
 
-    * `GET /health` - liveness probe; no dependency checks.
-    * `GET /ready` - readiness probe for the database and cluster.
+    * `GET /healthz` - liveness probe; no dependency checks.
+    * `GET /readyz` - readiness probe for the database and cluster.
     * `GET /v0/vms` - list VMs using `page_size` and `page_token`; responds with
       `vms` and `next_page_token`.
-    * `POST /v0/vms` - create a VM from `image`, `instance_type`, `boot_args`,
-      and optional `arch` and `label`.
+    * `POST /v0/vms` - create a VM from `image`, `boot_args`, and `type`, with
+      optional `architecture` and `label`.
     * `GET /v0/vms/:id` - get one VM.
-    * `POST /v0/vms/:id/fork` - fork a VM.
-    * `POST /v0/vms/:id` - stop a VM.
-    * `PUT /v0/vms/:id/firewall` - set a VM firewall.
+    * `POST /v0/vms/:vm_id/fork` - fork a VM.
+    * `POST /v0/vms/:vm_id/stop` - stop a VM.
+    * `PUT /v0/vms/:vm_id/set_firewall` - set a VM firewall.
     * `GET /v0/vms/:id/usage` - metered usage for a VM.
     * `POST /v0/vms/:id/exec` - execute a command in the guest.
-    * `POST /v0/images` - load an OCI image.
   """
 
   use Plug.Router
@@ -78,20 +77,30 @@ defmodule Hyper.Http.Router do
   end
 
   post "/v0/vms" do
-    case Hyper.Http.Server.create_vm(conn) do
-      {:created, vm_id, node_id, ipv6} ->
-        send_json_response(conn, 201, %{
-          status: "created",
-          vm_id: vm_id,
-          node: node_id,
-          ip_address: ipv6
-        })
+    create_vm_task = run_detached(fn -> Hyper.Http.Server.create_vm(conn) end, 5000)
 
-      {:error, :machine_unreachable} ->
-        send_json_response(conn, 503, %{status: "Machine Unreachable"})
+    case create_vm_task do
+      {:ok, result} ->
+        case result do
+          {:created, vm_id, _node_id, ipv6} ->
+            send_json_response(conn, 201, %{
+              status: "created",
+              vm_id: vm_id,
+              ip_address: ipv6
+            })
 
-      {:error, _reason} ->
-        send_json_response(conn, 503, %{error: "Could not create VM, Try again later"})
+          {:error, :machine_unreachable} ->
+            send_json_response(conn, 503, %{status: "Machine Unreachable"})
+
+          {:error, _reason} ->
+            send_json_response(conn, 503, %{error: "Could not create VM, Try again later"})
+        end
+
+      {:exit, _reason} ->
+        send_json_response(conn, 503, %{status: "Could  create vm, try again later"})
+
+      nil ->
+        send_json_response(conn, 503, %{status: "Could not create vm, try again later"})
     end
   end
 
@@ -103,31 +112,53 @@ defmodule Hyper.Http.Router do
   end
 
   post "/v0/vms/:vm_id/fork" do
-    case Hyper.fork_vm(vm_id) do
-      {:ok, vm_id} ->
-        id = Hyper.id(vm_id)
+    fork_vm_task = run_detached(fn -> Hyper.fork_vm(vm_id) end, 5000)
 
-        if id == nil do
-          send_json_response(conn, 503, %{status: "Machine Unreachable"})
-        else
-          send_json_response(conn, 201, %{status: "Forked", vm: node(vm_id)})
+    case fork_vm_task do
+      {:ok, result} ->
+        case result do
+          {:ok, vm_id} ->
+            id = Hyper.id(vm_id)
+
+            if id == nil do
+              send_json_response(conn, 503, %{status: "Machine Unreachable"})
+            else
+              send_json_response(conn, 204, %{status: "Forked", vm: node(vm_id)})
+            end
+
+          {:error, _} ->
+            send_json_response(conn, 503, %{status: "Could not fork vm, try again later"})
         end
 
-      {:error, _} ->
+      {:exit, _reason} ->
+        send_json_response(conn, 503, %{status: "Could not fork vm, try again later"})
+
+      nil ->
         send_json_response(conn, 503, %{status: "Could not fork vm, try again later"})
     end
   end
 
   post "/v0/vms/:vm_id/stop" do
-    case Hyper.stop_vm(vm_id) do
-      :ok ->
-        send_json_response(conn, 200, %{status: "Machine Stopped"})
+    stop_vm_task = run_detached(fn -> Hyper.stop_vm(vm_id) end, 10000)
 
-      {:error, :not_found} ->
-        send_json_response(conn, 404, %{status: "Machine with #{vm_id} not found"})
+    case stop_vm_task do
+      {:ok, result} ->
+        case result do
+          :ok ->
+            send_json_response(conn, 200, %{status: "Machine Stopped"})
 
-      {:error, :unreachable} ->
-        send_json_response(conn, 404, %{status: "Machine Unreachable"})
+          {:error, :not_found} ->
+            send_json_response(conn, 404, %{status: "Machine with #{vm_id} not found"})
+
+          {:error, :unreachable} ->
+            send_json_response(conn, 404, %{status: "Machine Unreachable"})
+        end
+
+      {:exit, _reason} ->
+        send_json_response(conn, 503, %{status: "Could not fork vm, try again later"})
+
+      nil ->
+        send_json_response(conn, 503, %{status: "Could not fork vm, try again later"})
     end
   end
 
@@ -170,13 +201,14 @@ defmodule Hyper.Http.Router do
             output: stderr,
             exit_code: code
           })
-        end
 
-        send_json_response(conn, 200, %{
-          status: "output is stderr",
-          output: stdout,
-          exit_code: code
-        })
+        else
+          send_json_response(conn, 200, %{
+            status: "output is stderr",
+            output: stdout,
+            exit_code: code
+          })
+        end
 
       {:error, _} ->
         send_json_response(conn, 503, %{
@@ -201,16 +233,37 @@ defmodule Hyper.Http.Router do
     |> send_resp(status, Jason.encode!(body))
   end
 
+  defp run_detached(fun, timeout_ms) do
+    task = Task.Supervisor.async_nolink(Hyper.Supervisor, fun)
+
+    case Task.yield(task, timeout_ms) || Task.shutdown(task, :brutal_kill) do
+      {:ok, result} -> result
+      {:exit, reason} -> {:error, {:crashed, reason}}
+      nil -> {:error, :timeout}
+    end
+  end
+
   @impl Plug.ErrorHandler
-  def handle_errors(conn, %{kind: kind, reason: reason, stack: stack}) do
-    IO.inspect(kind, label: :kind)
-    IO.inspect(reason, label: :reason)
-    IO.inspect(stack, label: :stack)
+  def handle_errors(%Plug.Conn{state: :sent} = conn, _meta), do: conn
 
-    %VerifyRequest.IncompleteRequestError{
+  def handle_errors(
+    conn,
+    %{kind: :error, reason: %VerifyRequest.IncompleteRequestError{
       message: msg
-    } = reason
-
+    } = reason}) do
     send_resp(conn, conn.status, msg)
+  end
+
+  def handle_errors(conn, %{kind: :error, reason: %Plug.Parsers.ParseError{} = error}) do
+    send_resp(conn, 400, Exception.message(error))
+  end
+
+  def handle_errors(conn, %{kind: :error, reason: %Plug.Conn.InvalidQueryError{} = error}) do
+    send_resp(conn, 400, Exception.message(error))
+  end
+
+  def handle_errors(conn, %{kind: kind, reason: reason, stack: stack}) do conn
+    Logger.error(Exception.format(kind, reason, stack))
+    send_resp(conn, 500, "internal server error")
   end
 end
