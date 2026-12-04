@@ -13,3 +13,11 @@ store-failure-output = true
 
 [profile.mutants]
 slow-timeout = { period = "5s", terminate-after = 2 }
+
+[test-groups]
+static-helper-build = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = "binary(e2e_setuid) | binary(e2e_claim_privacy)"
+test-group = "static-helper-build"
+priority = 100
