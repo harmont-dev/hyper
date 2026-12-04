@@ -3,6 +3,7 @@
 /deps
 /doc
 /.fetch
+.vscode
 erl_crash.dump
 *.ez
 *.beam
