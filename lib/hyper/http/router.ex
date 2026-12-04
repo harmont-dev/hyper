@@ -98,11 +98,6 @@ defmodule Hyper.Http.Router do
             send_json_response(conn, 503, %{error: "Could not create VM, Try again later"})
         end
 
-      {:exit, _reason} ->
-        send_json_response(conn, 503, %{status: "Could  create vm, try again later"})
-
-      nil ->
-        send_json_response(conn, 503, %{status: "Could not create vm, try again later"})
     end
   end
 
@@ -132,11 +127,6 @@ defmodule Hyper.Http.Router do
             send_json_response(conn, 503, %{status: "Could not fork vm, try again later"})
         end
 
-      {:exit, _reason} ->
-        send_json_response(conn, 503, %{status: "Could not fork vm, try again later"})
-
-      nil ->
-        send_json_response(conn, 503, %{status: "Could not fork vm, try again later"})
     end
   end
 
@@ -156,11 +146,6 @@ defmodule Hyper.Http.Router do
             send_json_response(conn, 404, %{status: "Machine Unreachable"})
         end
 
-      {:exit, _reason} ->
-        send_json_response(conn, 503, %{status: "Could not fork vm, try again later"})
-
-      nil ->
-        send_json_response(conn, 503, %{status: "Could not fork vm, try again later"})
     end
   end
 
@@ -235,10 +220,10 @@ defmodule Hyper.Http.Router do
   end
 
   defp run_detached(fun, timeout_ms) do
-    task = Task.Supervisor.async_nolink(Hyper.Supervisor, fun)
+    task = Task.Supervisor.async_nolink(Hyper.TaskSupervisor, fun)
 
     case Task.yield(task, timeout_ms) || Task.shutdown(task, :brutal_kill) do
-      {:ok, result} -> result
+      {:ok, result} -> {:ok, result}
       {:exit, reason} -> {:error, {:crashed, reason}}
       nil -> {:error, :timeout}
     end

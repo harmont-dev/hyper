@@ -7,6 +7,7 @@ defmodule Hyper.Http.RouterTest do
   @opts Router.init([])
 
   setup do
+    start_supervised!({Task.Supervisor, name: Hyper.TaskSupervisor})
     previous = Application.get_env(:hyper, Hyper.Http.Server)
     on_exit(fn -> Application.put_env(:hyper, Hyper.Http.Server, previous) end)
     :ok
@@ -127,12 +128,77 @@ defmodule Hyper.Http.RouterTest do
   # test for post errors
 
   test "POST /v0/vms successfully returns 400 when some fields are missing fields" do
+    payload_with_missing_fields = %{
+      "image" => "alpine",
+      "boot_args" => "arg _ 1"
+    }
+
+    Application.put_env(:hyper, Hyper.Http.Server,
+      create_vm: fn
+        _payload_with_missing_fields -> {:error, "Could not create VM, Try again later"}
+      end
+    )
+
+    conn =
+      :post
+      |> conn("/v0/vms", payload_with_missing_fields)
+      |> Router.call(@opts)
+
+    assert conn.status == 503
+
+    assert Jason.decode!(conn.resp_body) == %{
+             "error" => "Could not create VM, Try again later"
+           }
   end
 
   test "POST /v0/vms successfully returns 201 for created_vms" do
+    payload = %{
+      "image" => "alpine",
+      "boot_args" => "arg_1",
+      "type" => "type"
+    }
+
+    Application.put_env(:hyper, Hyper.Http.Server,
+      create_vm: fn
+        _payload -> {:created, 23, "node-id", "2041:0:140F::875B:131B"}
+      end
+    )
+
+    conn =
+      :post
+      |> conn("/v0/vms", payload)
+      |> Router.call(@opts)
+
+    assert conn.status == 201
+
+    assert Jason.decode!(conn.resp_body) == %{
+             "status" => "created",
+             "vm_id" => 23,
+             "ip_address" => "2041:0:140F::875B:131B"
+           }
   end
 
   test "POST /v0/vms successfully returns 503 for machine_unreachable" do
+    payload = %{
+      "image" => "alpine",
+      "boot_args" => "arg_1",
+      "type" => "type"
+    }
+
+    Application.put_env(:hyper, Hyper.Http.Server,
+      create_vm: fn
+        _payload -> {:error, :machine_unreachable}
+      end
+    )
+
+    conn =
+      :post
+      |> conn("/v0/vms", payload)
+      |> Router.call(@opts)
+
+    assert conn.status == 503
+
+    assert Jason.decode!(conn.resp_body) == %{"status" => "Machine Unreachable"}
   end
 
   test "POST /v0/vms successfully returns 503 for task exit / timeout" do

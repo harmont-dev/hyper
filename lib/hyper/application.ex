@@ -26,7 +26,9 @@ defmodule Hyper.Application do
         # Hyper.Node so VM registrations and budget advertisements have their
         # registries on boot.
         Hyper.Cluster,
-        Hyper.Node
+        Hyper.Node,
+        # this is for testing routes which run tasks
+        {Task.Supervisor, name: Hyper.TaskSupervisor}
       ] ++ Hyper.Grpc.server_children() ++ Hyper.Http.server_children()
 
     Supervisor.start_link(children, strategy: :one_for_one, name: Hyper.Supervisor)
