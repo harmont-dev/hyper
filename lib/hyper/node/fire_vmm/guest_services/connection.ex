@@ -10,17 +10,17 @@ defmodule Hyper.Node.FireVMM.GuestServices.Connection do
 
   require Logger
 
-  @header_timeout Time.s(5)
   @max_heap Information.mib(64)
 
-  @spec start_link({pid(), Hyper.Vm.Id.t()}) :: GenServer.on_start()
-  def start_link({listener, vm_id}), do: GenServer.start_link(__MODULE__, {listener, vm_id})
+  @spec start_link({pid(), Hyper.Vm.Id.t(), Time.t()}) :: GenServer.on_start()
+  def start_link({listener, vm_id, header_timeout}),
+    do: GenServer.start_link(__MODULE__, {listener, vm_id, header_timeout})
 
   @spec serve(pid(), :gen_tcp.socket()) :: :ok
   def serve(pid, socket), do: GenServer.cast(pid, {:serve, socket})
 
   @impl GenServer
-  def init({listener, vm_id}) do
+  def init({listener, vm_id, header_timeout}) do
     Process.flag(:trap_exit, true)
 
     _ =
@@ -31,7 +31,7 @@ defmodule Hyper.Node.FireVMM.GuestServices.Connection do
         include_shared_binaries: true
       })
 
-    timer = Process.send_after(self(), :header_timeout, Time.as_ms(@header_timeout))
+    timer = Process.send_after(self(), :header_timeout, Time.as_ms(header_timeout))
 
     {:ok,
      %{listener: listener, vm_id: vm_id, socket: nil, header_timer: timer, phase: {:header, ""}}}
