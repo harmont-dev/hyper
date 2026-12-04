@@ -27,7 +27,7 @@ defmodule Hyper.Firecracker.Api.TransportCapPropertiesTest do
   alias Hyper.Firecracker.Api.{InstanceInfo, Transport}
 
   @cap Unit.Information.as_bytes(Unit.Information.mib(1))
-  @client_call_timeout :timer.seconds(35)
+  @budget Unit.Time.s(30)
 
   defmodule RawDaemon do
     @moduledoc false
@@ -113,7 +113,10 @@ defmodule Hyper.Firecracker.Api.TransportCapPropertiesTest do
   end
 
   defp request(path, extra \\ []) do
-    Map.merge(%{method: :get, url: "/", opts: [socket_path: path]}, Map.new(extra))
+    Map.merge(
+      %{method: :get, url: "/", opts: [socket_path: path, budget: @budget]},
+      Map.new(extra)
+    )
   end
 
   defp json_of_size(n) do
@@ -296,8 +299,9 @@ defmodule Hyper.Firecracker.Api.TransportCapPropertiesTest do
     Transport.request(request(path, response: [{200, {InstanceInfo, :t}}]))
   end
 
-  @tag timeout: 120_000
-  test "a drip-fed reply is cut off before Client.run/2's call timeout" do
+  test "a drip-fed reply is cut off at the call's budget" do
+    budget = Unit.Time.s(1)
+
     path =
       RawDaemon.start(fn sock, _n ->
         _ =
@@ -307,7 +311,7 @@ defmodule Hyper.Firecracker.Api.TransportCapPropertiesTest do
           )
 
         Stream.repeatedly(fn ->
-          Process.sleep(2_000)
+          Process.sleep(100)
           :gen_tcp.send(sock, " ")
         end)
         |> Enum.find(&match?({:error, _}, &1))
@@ -315,10 +319,15 @@ defmodule Hyper.Firecracker.Api.TransportCapPropertiesTest do
         :close
       end)
 
-    task = Task.async(fn -> Transport.request(request(path)) end)
-    got = Task.yield(task, @client_call_timeout) || Task.shutdown(task, :brutal_kill)
+    task =
+      Task.async(fn ->
+        Transport.request(%{method: :get, url: "/", opts: [socket_path: path, budget: budget]})
+      end)
 
-    assert match?({:ok, {:error, _}}, got),
-           "Transport.request still running after #{@client_call_timeout} ms: #{inspect(got)}"
+    deadline_ms = Unit.Time.as_ms(budget) + 1_000
+    got = Task.yield(task, deadline_ms) || Task.shutdown(task, :brutal_kill)
+
+    assert got == {:ok, {:error, {:transport, :timeout}}},
+           "Transport.request after #{deadline_ms} ms: #{inspect(got)}"
   end
 end
