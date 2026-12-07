@@ -33,10 +33,6 @@ defmodule Hyper.Firecracker.Api.Transport do
   @max_line_bytes Information.as_bytes(Information.kib(8))
   @max_headers 100
 
-  # One deadline for the whole call, below `Hyper.Node.FireVMM.Client`'s 35 s
-  # call cap, so a daemon drip-feeding bytes cannot keep the client busy.
-  @call_budget_ms Unit.Time.as_ms(Unit.Time.s(30))
-
   @type result ::
           :ok
           | {:ok, term()}
@@ -49,7 +45,8 @@ defmodule Hyper.Firecracker.Api.Transport do
   @spec request(map()) :: result()
   @decorate with_span("Hyper.Firecracker.Api.Transport.request", include: [:method, :url])
   def request(%{method: method, url: url, opts: opts} = info) do
-    deadline = System.monotonic_time(:millisecond) + @call_budget_ms
+    deadline =
+      System.monotonic_time(:millisecond) + Unit.Time.as_ms(Keyword.fetch!(opts, :budget))
 
     case call(Keyword.fetch!(opts, :socket_path), encode(method, url, info), deadline) do
       {:ok, status, headers, body} ->
@@ -92,7 +89,7 @@ defmodule Hyper.Firecracker.Api.Transport do
   end
 
   defp call(socket_path, request, deadline) do
-    opts = [:binary, active: false, packet: :raw, send_timeout: @call_budget_ms]
+    opts = [:binary, active: false, packet: :raw, send_timeout: remaining(deadline)]
 
     with {:ok, sock} <- :gen_tcp.connect({:local, socket_path}, 0, opts, remaining(deadline)) do
       try do

@@ -18,8 +18,13 @@ defmodule Hyper.Firecracker.Api.TransportTest do
     :ok
   end
 
+  @budget Unit.Time.s(30)
+
   defp request(socket_path, extra) do
-    Map.merge(%{method: :get, url: "/", opts: [socket_path: socket_path]}, Map.new(extra))
+    Map.merge(
+      %{method: :get, url: "/", opts: [socket_path: socket_path, budget: @budget]},
+      Map.new(extra)
+    )
   end
 
   test "204 against a :null response spec is :ok" do
