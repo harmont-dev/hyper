@@ -133,11 +133,20 @@ defmodule Hyper.Node.FireVMM do
     end
   end
 
+  @guest_header_timeout Unit.Time.s(5)
+
   @spec guest_services(Opts.t()) :: [{module(), Listener.Opts.t()}]
   defp guest_services(%Opts{guest_services: []}), do: []
 
-  defp guest_services(%Opts{vm_id: vm_id, guest_services: services}),
-    do: [{Listener, %Listener.Opts{vm_id: vm_id, services: services}}]
+  defp guest_services(%Opts{vm_id: vm_id, guest_services: services}) do
+    opts = %Listener.Opts{
+      vm_id: vm_id,
+      services: services,
+      header_timeout: @guest_header_timeout
+    }
+
+    [{Listener, opts}]
+  end
 
   @doc "Test whether the system can run firecracker VMMs."
   @spec test_system() :: :ok | {:error, term()}
