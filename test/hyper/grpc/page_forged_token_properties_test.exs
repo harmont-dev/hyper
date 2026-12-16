@@ -1,8 +1,8 @@
-defmodule Hyper.Grpc.PageForgedTokenPropertiesTest do
+defmodule Hyper.PageForgedTokenPropertiesTest do
   @moduledoc """
-  `Hyper.Grpc.Page` under a hostile ListVms caller, who controls both
+  `Hyper.Page` under a hostile ListVms caller, who controls both
   `page_token` (any string) and `page_size` (any int32), over the real
-  `Hyper.Grpc.Pageable.Vm`.
+  `Hyper.Pageable.Vm`.
 
   Laws:
 
@@ -17,8 +17,8 @@ defmodule Hyper.Grpc.PageForgedTokenPropertiesTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
-  alias Hyper.Grpc.Page
-  alias Hyper.Grpc.Pageable.Vm, as: Pageable
+  alias Hyper.Page
+  alias Hyper.Pageable.Vm, as: Pageable
 
   defp vms do
     gen all(

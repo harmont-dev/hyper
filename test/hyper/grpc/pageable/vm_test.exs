@@ -1,13 +1,13 @@
-defmodule Hyper.Grpc.Pageable.VmTest do
+defmodule Hyper.Pageable.VmTest do
   @moduledoc """
   Pins the VM-specific pagination contract: the cursor is the `vm_id`, and the
   clamp bounds are 100 (default) / 1000 (max). The generic invariants live in
-  `Hyper.Grpc.PagePropertiesTest`; this pins the numbers that suite no longer
+  `Hyper.PagePropertiesTest`; this pins the numbers that suite no longer
   knows.
   """
   use ExUnit.Case, async: true
 
-  alias Hyper.Grpc.Pageable.Vm
+  alias Hyper.Pageable.Vm
 
   test "cursor is the vm_id, independent of the node" do
     assert Vm.cursor({"vm-abc", :node@a}) == "vm-abc"
