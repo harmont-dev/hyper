@@ -100,7 +100,7 @@ defmodule Hyper.Grpc.ServerWireHostileTest do
     for size <- sizes, token <- tokens do
       case Stub.list_vms(channel, %ListVmsRequest{page_size: size, page_token: token}) do
         {:ok, %ListVmsResponse{vms: vms}} ->
-          assert length(vms) <= Hyper.Grpc.Pageable.Vm.max_page_size()
+          assert length(vms) <= Hyper.Pageable.Vm.max_page_size()
 
         other ->
           assert status(other) == GRPC.Status.invalid_argument(),

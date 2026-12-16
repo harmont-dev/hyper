@@ -1,7 +1,7 @@
-defmodule Hyper.Grpc.PagePropertiesTest do
+defmodule Hyper.PagePropertiesTest do
   @moduledoc """
   Invariants under test for the generic keyset paginator, exercised against a
-  minimal `Hyper.Grpc.Pageable` implementation (`TestResource`) so they hold for
+  minimal `Hyper.Pageable` implementation (`TestResource`) so they hold for
   the behaviour contract itself, not for any one resource:
 
     * Termination + reconstruction -- following `next_page_token` from the empty
@@ -20,11 +20,11 @@ defmodule Hyper.Grpc.PagePropertiesTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
-  alias Hyper.Grpc.Page
+  alias Hyper.Page
 
   defmodule TestResource do
     @moduledoc "Minimal Pageable over `{binary_key, payload}`; default 100 / max 1000."
-    @behaviour Hyper.Grpc.Pageable
+    @behaviour Hyper.Pageable
 
     @impl true
     def cursor({key, _payload}), do: key
