@@ -31,6 +31,8 @@ nested virtualization):
 
 ```sh
 git clone https://github.com/harmont-dev/hyper && cd hyper
+
+# NOTE -  Run as your normal user; do not use sudo ./setup.sh.
 ./setup.sh    # one-time host provisioning (asks for sudo)
 iex -S mix    # boot a Hyper node
 ```
