@@ -22,7 +22,7 @@ defmodule Sys.Tmp do
   """
   @spec with_tempdir(String.t(), (Path.t() -> result)) :: result when result: var
   def with_tempdir(prefix \\ "hyper", fun) when is_function(fun, 1) do
-    dir = create_exclusive!(prefix, &mkdir_private/1, @attempts)
+    dir = create_exclusive!(System.tmp_dir!(), prefix, &mkdir_private/1, @attempts)
 
     try do
       fun.(dir)
@@ -37,7 +37,13 @@ defmodule Sys.Tmp do
   """
   @spec with_tmpfile(String.t(), (Path.t() -> result)) :: result when result: var
   def with_tmpfile(prefix \\ "hyper", fun) when is_function(fun, 1) do
-    path = create_exclusive!(prefix, &touch_exclusive/1, @attempts)
+    with_tmpfile(System.tmp_dir!(), prefix, fun)
+  end
+
+  @doc "Like `with_tmpfile/2`, on the filesystem containing `dir` for atomic publication."
+  @spec with_tmpfile(Path.t(), String.t(), (Path.t() -> result)) :: result when result: var
+  def with_tmpfile(dir, prefix, fun) when is_function(fun, 1) do
+    path = create_exclusive!(dir, prefix, &touch_exclusive/1, @attempts)
 
     try do
       fun.(path)
@@ -84,18 +90,23 @@ defmodule Sys.Tmp do
     end
   end
 
-  @spec create_exclusive!(String.t(), (Path.t() -> :ok | {:error, File.posix()}), pos_integer()) ::
+  @spec create_exclusive!(
+          Path.t(),
+          String.t(),
+          (Path.t() -> :ok | {:error, File.posix()}),
+          pos_integer()
+        ) ::
           Path.t()
-  defp create_exclusive!(prefix, create, attempts) do
+  defp create_exclusive!(dir, prefix, create, attempts) do
     suffix = Base.encode32(:crypto.strong_rand_bytes(8), case: :lower, padding: false)
-    path = Path.join(System.tmp_dir!(), "#{prefix}-#{suffix}")
+    path = Path.join(dir, "#{prefix}-#{suffix}")
 
     case create.(path) do
       :ok ->
         path
 
       {:error, :eexist} when attempts > 1 ->
-        create_exclusive!(prefix, create, attempts - 1)
+        create_exclusive!(dir, prefix, create, attempts - 1)
 
       {:error, reason} ->
         raise File.Error, reason: reason, action: "create temporary path", path: path
