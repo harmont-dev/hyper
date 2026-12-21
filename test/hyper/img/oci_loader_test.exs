@@ -7,6 +7,22 @@ defmodule Hyper.Img.OciLoaderTest do
   alias Hyper.Img.OciLoader
   alias Unit.Information
 
+  @tag :external
+  test "a layer whose bytes disagree with its name cannot become a base image" do
+    Sys.Tmp.with_tmpfile(fn src ->
+      File.write!(src, :crypto.strong_rand_bytes(4096))
+      id = Redist.Sha256.file(src)
+      File.mkdir_p!(Dirs.layer_dir())
+      path = Path.join(Dirs.layer_dir(), "layer_#{id}.img")
+      File.write!(path, "unrelated bytes", [:exclusive])
+      on_exit(fn -> File.rm(path) end)
+
+      assert Hyper.Img.create(src) == {:error, :content_mismatch}
+      refute Repo.get(Blob, id)
+      assert File.read!(path) == "unrelated bytes"
+    end)
+  end
+
   describe "ext4_params/2" do
     test "provisions inode headroom above the file count" do
       {_size, inodes} = OciLoader.ext4_params(Information.mib(100), 10_000)
