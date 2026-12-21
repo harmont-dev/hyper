@@ -428,6 +428,52 @@ mix ecto.create -r Hyper.Img.Db.Repo
 mix ecto.migrate -r Hyper.Img.Db.Repo
 ```
 
+### Erlang distribution
+
+A single runner can start without a node name. For a cluster, give each
+runner its own host and configure the private node names in
+`Hyper.Cfg.Cluster`. Treat access to distribution as administrative access.
+A connected peer can run code as the Hyper user.
+
+1. Generate a random cookie **once per cluster**. On a fresh first host with
+   the service account above, run the following commands. The shell refuses
+   to overwrite an existing cookie.
+
+   ```sh
+   sudo -Hu hyper sh -C -c '
+     umask 377
+     openssl rand -hex 32 > "$HOME/.erlang.cookie"
+   '
+   ```
+
+   Use your secret manager to install the same file on each peer, owned by
+   `hyper` with mode `0400`. Keep the cookie out of command lines and source
+   control. Replace any shared example cookie before enabling distribution.
+
+2. Bind both listeners to the management network. For a node with private
+   address `10.20.0.11`, set `ERL_EPMD_ADDRESS=10.20.0.11` in the
+   [epmd](https://www.erlang.org/doc/apps/erts/epmd_cmd.html) service or
+   before it starts. An already running epmd keeps its current listeners.
+   Set these [kernel options](https://www.erlang.org/doc/apps/kernel/kernel_app.html)
+   in the node's VM arguments, substituting its own address.
+
+   ```text
+   -kernel inet_dist_use_interface {10,20,0,11}
+   -kernel inet_dist_listen_min 9100 inet_dist_listen_max 9109
+   ```
+
+   Allow TCP 4369 and 9100–9109 only between trusted cluster hosts. Deny
+   access from guest networks and public interfaces. Verify the listeners
+   with `ss -ltn` and check the firewall on every host.
+
+3. Use [TLS distribution](https://www.erlang.org/doc/apps/ssl/ssl_distribution.html)
+   on every peer. Add `-proto_dist inet_tls -ssl_dist_optfile /etc/hyper/ssl_dist.conf`
+   to the VM arguments. Configure both the client and server with the node's
+   certificate, private key, cluster CA and `{verify, verify_peer}`. Require
+   `{fail_if_no_peer_cert, true}` on the server. Use a dedicated cluster CA
+   and certificates matching the configured node names. Keep private keys
+   readable only by the service account.
+
 ## Booting
 
 Start your application as the `hyper` user – Hyper's supervision tree boots
