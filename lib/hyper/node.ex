@@ -26,11 +26,11 @@ defmodule Hyper.Node do
       Started before the VM supervisor so the host is networked before any VM
       boots.
 
-    * `Hyper.Node.Budget.Supervisor` - the node's resource budget: hard
-      memory/disk accounting (`Hyper.Node.Budget.Hard`) plus the `Sys.Mon`
-      real-time monitors backing the soft budget (`Hyper.Node.Budget.Soft`).
-      Lives here, not at the application root, because both are per-node and only
-      meaningful while this node hosts VMs.
+    * `Hyper.Node.Budget.Hard` - tracks memory and disk reservations. If it
+      fails, the VM supervisor stops all local VMs before accounting restarts.
+
+    * `Hyper.Node.Budget.Supervisor` - monitors soft resource usage and
+      publishes the node's available budget to the cluster.
 
     * `Hyper.Node.Reaper` - a periodic, liveness-aware GC for per-VM host
       resources (orphaned firecracker cgroups and `hyper-rw-*` dm volumes) stranded
@@ -68,7 +68,10 @@ defmodule Hyper.Node do
       Hyper.Node.Users,
       {Net, host},
       {Registry, keys: :unique, name: FireVMM.Policy.registry()},
-      {DynamicSupervisor, name: @vm_sup, strategy: :one_for_one}
+      # Losing the ledger must stop every VM before a fresh ledger can admit work.
+      Hyper.Node.Budget.Hard,
+      {DynamicSupervisor, name: @vm_sup, strategy: :one_for_one},
+      Hyper.Node.Budget.Supervisor
     ]
 
     children = [
@@ -76,7 +79,6 @@ defmodule Hyper.Node do
       # (via Hyper.Node.Layer.active/0) as it advertises on init - so Layer must
       # be up first.
       Hyper.Node.Layer,
-      Hyper.Node.Budget.Supervisor,
       %{
         id: :vms,
         type: :supervisor,

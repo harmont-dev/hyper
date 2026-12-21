@@ -1,8 +1,7 @@
 defmodule Hyper.Node.Budget do
   @moduledoc """
   Public entry point for this node's resource budget. Thin facade over
-  `Hyper.Node.Budget.Hard`, the per-node accounting GenServer supervised by
-  `Hyper.Node.Budget.Supervisor`.
+  `Hyper.Node.Budget.Hard`, which shares a restart chain with the VM supervisor.
   """
 
   alias Hyper.Node.Budget.Hard

@@ -1,17 +1,16 @@
 defmodule Hyper.Node.Budget.Supervisor do
   @moduledoc """
-  Per-node supervisor for the budget subsystem. Runs once per BEAM node and owns
-  both sides of the budget plus the cluster advertisement:
+  Per-node resource monitors and cluster advertisement.
 
-    * `Hyper.Node.Budget.Hard` - hard memory/disk accounting from VM specs.
     * `Sys.Mon` - real-time soft-metric monitors (CPU/disk/net) backing
       `Hyper.Node.Budget.Soft`.
     * `Hyper.Node.Budget.Advertiser` - publishes `NodeState` into
       `Hyper.Cluster.Budget` on start, on each allocation, and on a periodic
       heartbeat.
 
-  All three are independent (`:one_for_one`): a crash in any child does not
-  restart the others.
+  These children restart independently. The parent starts this supervisor
+  after `Hyper.Node.Budget.Hard` because the advertiser reads hard headroom
+  during startup.
   """
 
   use Supervisor
@@ -23,7 +22,7 @@ defmodule Hyper.Node.Budget.Supervisor do
 
   @impl true
   def init(_opts) do
-    children = [Hyper.Node.Budget.Hard, Sys.Mon, Hyper.Node.Budget.Advertiser]
+    children = [Sys.Mon, Hyper.Node.Budget.Advertiser]
     Supervisor.init(children, strategy: :one_for_one)
   end
 end

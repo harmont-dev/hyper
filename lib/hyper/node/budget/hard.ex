@@ -1,8 +1,8 @@
 defmodule Hyper.Node.Budget.Hard do
   @moduledoc """
-  Hard per-node resource accounting. One `Hard` runs per BEAM node (named
-  `__MODULE__`, started under `Hyper.Node.Budget.Supervisor`) and tracks how much
-  memory and disk the VMs scheduled onto this machine have reserved.
+  Tracks memory and disk reservations for this node's VMs. `Hyper.Node`
+  starts `Hard` before the VM supervisor under `:rest_for_one` so that no VM
+  can outlive the loss of its reservation.
 
   "Hard" means the limits are inviolable: a reservation that would push the
   running total past the node's configured `mem_max`/`disk_max`
