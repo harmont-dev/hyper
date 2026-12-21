@@ -278,7 +278,6 @@ defmodule Hyper.MixProject do
     ]
   end
 
-  # `mix check` - the strict gate. Runs fast checks first, slow ones (dialyzer) last.
   # Give ```bash / ```sh real syntax highlighting in the docs.
   #
   # Two obstacles, both about *who registers the lexer last*:
@@ -306,13 +305,17 @@ defmodule Hyper.MixProject do
   end
 
   defp aliases do
+    # CI also needs the coverage report from this same test run.
+    test_task = if System.get_env("GITHUB_ACTIONS") == "true", do: "coveralls.json", else: "test"
+
     [
       check: [
         "format --check-formatted",
         "compile --warnings-as-errors --force",
         "credo --strict",
-        "test --warnings-as-errors",
-        "dialyzer"
+        # Starting Hyper itself requires a provisioned KVM host.
+        "cmd env MIX_ENV=test mix #{test_task} --no-start --warnings-as-errors",
+        "cmd env MIX_ENV=dev mix dialyzer"
       ],
       # makeup_syntect registers the shell grammar only under its raw syntect
       # name "Shell-Unix-Generic", and ExDoc resolves fences by lexer *name*
