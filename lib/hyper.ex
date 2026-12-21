@@ -16,6 +16,10 @@ defmodule Hyper do
   Placement: scheduled onto the most available node (`Hyper.Cluster.Scheduler`),
   preferring nodes that already have the image's layers resident. On the chosen
   node a per-VM writable rootfs is built over the image and the guest is booted.
+
+  If the node stops answering during placement, the VM may still have booted.
+  `{:error, {:placement_unknown, vm_id}}` gives the caller its id for
+  `whereis/1` or `stop_vm/1`. Retrying creation could start a second VM.
   """
   @spec create_vm(Hyper.Vm.Spec.t()) :: {:ok, Hyper.Vm.t()} | {:error, term()}
   def create_vm(%Hyper.Vm.Spec{} = spec) do
@@ -36,6 +40,7 @@ defmodule Hyper do
 
       case Hyper.Cluster.Scheduler.run(instance_spec, layers, start_fun, stop_fun) do
         {:ok, {_node, pid}} -> {:ok, pid}
+        {:error, :node_unreachable} -> {:error, {:placement_unknown, vm_id}}
         {:error, _} = err -> err
       end
     end
