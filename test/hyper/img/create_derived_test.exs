@@ -52,6 +52,31 @@ defmodule Hyper.Img.CreateDerivedTest do
   end
 
   @tag :external
+  test "a missing inherited file prevents recording the whole fork" do
+    size = Information.gib(2)
+
+    for missing <- [:base, :delta] do
+      {:ok, base} = Img.create(consumable!(:crypto.strong_rand_bytes(4096)))
+      {:ok, parent} = Img.create_derived(base, consumable!(:crypto.strong_rand_bytes(2048)), size)
+      blob = Enum.find(Image.resolve_chain(parent), &(&1.kind == missing))
+      path = Path.join(Dirs.layer_dir(), "layer_#{blob.id}.img")
+      bytes = File.read!(path)
+      on_exit(fn -> File.write!(path, bytes) end)
+
+      # A failed delete can leave a blob row after unlinking its file.
+      File.rm!(path)
+      delta = :crypto.strong_rand_bytes(2048)
+      child = Img.derived_image_id(parent, blob_id(delta), size)
+
+      assert {:error, {:record_failed, :blob_file, :file_removed}} =
+               Img.create_derived(parent, consumable!(delta), size)
+
+      refute Repo.get(Image, child)
+      refute Repo.get(Blob, blob_id(delta))
+    end
+  end
+
+  @tag :external
   test "a derived image smaller than its parent is refused and nothing of it is recorded" do
     {:ok, base_id} = Img.create(consumable!(:crypto.strong_rand_bytes(4096)))
 

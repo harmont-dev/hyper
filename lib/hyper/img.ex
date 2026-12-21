@@ -274,7 +274,9 @@ defmodule Hyper.Img do
         on_conflict: :nothing,
         conflict_target: :id
       )
-      |> Ecto.Multi.run(:blob_file, fn repo, _changes -> backed(repo, blob_id) end)
+      |> Ecto.Multi.run(:blob_file, fn repo, _changes ->
+        backed(repo, [blob_id | parent_blob_ids])
+      end)
       |> Ecto.Multi.insert(
         :image,
         Image.changeset(%Image{}, %{
@@ -387,7 +389,7 @@ defmodule Hyper.Img do
         on_conflict: :nothing,
         conflict_target: :id
       )
-      |> Ecto.Multi.run(:blob_file, fn repo, _changes -> backed(repo, id) end)
+      |> Ecto.Multi.run(:blob_file, fn repo, _changes -> backed(repo, [id]) end)
       |> Ecto.Multi.insert(
         :image,
         Image.changeset(%Image{}, %{id: id, label: label, device_size: size}),
@@ -407,14 +409,15 @@ defmodule Hyper.Img do
     end
   end
 
-  # The blob row may predate this publish, and `delete/1` may be removing it. Hold
-  # the row against `drop_blob/1`'s lock, then check the file is still there, so
-  # no image is ever recorded over a blob whose file is gone.
-  @spec backed(Ecto.Repo.t(), String.t()) :: {:ok, :present} | {:error, :file_removed}
-  defp backed(repo, blob_id) do
-    held = from(b in Blob, where: b.id == ^blob_id, lock: "FOR KEY SHARE", select: b.id)
+  # A delete can unlink a file and then roll back the row deletion. Hold
+  # every row against drop_blob/1 while checking the files and recording the
+  # chain. Repeated deltas share one row.
+  @spec backed(Ecto.Repo.t(), [String.t()]) :: {:ok, :present} | {:error, :file_removed}
+  defp backed(repo, blob_ids) do
+    ids = Enum.uniq(blob_ids)
+    held = repo.all(from b in Blob, where: b.id in ^ids, lock: "FOR KEY SHARE", select: b.id)
 
-    if repo.one(held) == blob_id and File.exists?(final_path(blob_id)),
+    if length(held) == length(ids) and Enum.all?(held, &File.exists?(final_path(&1))),
       do: {:ok, :present},
       else: {:error, :file_removed}
   end
