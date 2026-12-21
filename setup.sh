@@ -20,6 +20,8 @@ info() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 fail() { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
+[ "$(id -u)" -eq 0 ] && fail "Do not run ./setup.sh as root."
+
 [ -e /dev/kvm ] \
   || fail "no /dev/kvm -- Hyper needs a Linux host with KVM (bare metal, or a cloud instance with nested virtualization)"
 [ "$(stat -fc %T /sys/fs/cgroup)" = cgroup2fs ] \
