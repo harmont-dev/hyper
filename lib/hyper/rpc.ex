@@ -18,13 +18,13 @@ defmodule Hyper.Rpc do
   @type carrier :: [{String.t(), String.t()}]
 
   @doc """
-  `:erpc.call(node, module, fun, args, timeout)`, run in the caller's trace.
+  `:erpc.call(node, module, fun, args, timeout_or_options)`, run in the caller's trace.
   Returns and raises exactly as `:erpc.call/5` does.
   """
-  @spec call(node(), module(), atom(), [term()], timeout()) :: term()
-  def call(node, module, fun, args, timeout \\ :infinity) do
+  @spec call(node(), module(), atom(), [term()], timeout() | :erpc.call_options()) :: term()
+  def call(node, module, fun, args, timeout_or_options \\ :infinity) do
     carrier = :otel_propagator_text_map.inject([])
-    :erpc.call(node, __MODULE__, :run, [carrier, module, fun, args], timeout)
+    :erpc.call(node, __MODULE__, :run, [carrier, module, fun, args], timeout_or_options)
   end
 
   @doc """
