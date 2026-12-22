@@ -140,6 +140,31 @@ defmodule Hyper.Node.FireVMM.DaemonTest do
       assert Enum.map(exit, & &1["op"]) == ["vm_teardown"]
     end
 
+    test "logs launch diagnostics without forwarding guest serial output", %{fake: fake} do
+      put_toml(fake)
+      Process.flag(:trap_exit, true)
+
+      File.write!(fake, """
+      #!/bin/sh
+      case "$1" in
+        *vm_launch*)
+          echo guest-serial-output
+          echo launch-diagnostic >&2
+          exit 37 ;;
+        *) echo '{}' ;;
+      esac
+      """)
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          {:ok, pid} = Daemon.start_link(opts(mutable_stub(@rootfs)))
+          assert_receive {:EXIT, ^pid, _reason}, 2_000
+        end)
+
+      assert log =~ "launch-diagnostic"
+      refute log =~ "guest-serial-output"
+    end
+
     test "terminate/2 tears down the jail", %{log: log, fake: fake} do
       put_toml(fake)
 
