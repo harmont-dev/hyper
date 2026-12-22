@@ -56,3 +56,5 @@ docs/superpowers/
 /test/grpc/generated/
 /test/grpc/junit.xml
 .DS_Store
+/spec/node_modules/
+/spec/_apalache-out/

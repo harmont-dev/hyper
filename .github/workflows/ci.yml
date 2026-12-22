@@ -98,6 +98,17 @@ jobs:
       - name: Docs (warnings as errors)
         run: mix docs --warnings-as-errors
 
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: spec/package-lock.json
+
+      - name: Generate id pool model traces
+        run: |
+          npm ci --prefix spec
+          spec/traces.sh "$RUNNER_TEMP/model-traces"
+
       - name: Create and migrate test DB
         env:
           MIX_ENV: test
@@ -112,11 +123,12 @@ jobs:
       - name: Test + coverage (warnings as errors)
         env:
           MIX_ENV: test
+          HYPER_MODEL_TRACES: ${{ runner.temp }}/model-traces
         # coveralls.json wraps `mix test` (so --no-start / --warnings-as-errors
         # still apply) and writes cover/excoveralls.json for the Codecov upload.
         # --no-start: the supervision tree provisions a real Firecracker host
         # under /srv/hyper, unavailable on a CI runner.
-        run: mix coveralls.json --no-start --warnings-as-errors
+        run: mix coveralls.json --no-start --warnings-as-errors --include model
 
       # !cancelled() (not always()) uploads results on test PASS or FAIL -- the
       # point of Test Analytics is failure/flake history -- while still skipping
@@ -143,6 +155,14 @@ jobs:
           name: elixir-test-results
           path: _build/test/junit.xml
 
+      - name: Upload id pool model traces
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: id-pool-model-traces
+          path: ${{ runner.temp }}/model-traces
+          if-no-files-found: ignore
+
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v7
         with:
@@ -165,6 +185,37 @@ jobs:
       # without a hand-maintained list and skips untracked _build/deps.
       - name: ShellCheck
         run: git ls-files -z '*.sh' | xargs -0 -r shellcheck
+
+  spec:
+    name: Quint specs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: spec/package-lock.json
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Cache Apalache and TLC
+        uses: actions/cache@v6
+        with:
+          path: ~/.quint
+          key: ${{ runner.os }}-quint-apalache-${{ hashFiles('spec/package-lock.json') }}
+
+      - name: Install Quint
+        run: npm ci
+        working-directory: spec
+
+      - name: Check specs
+        run: spec/check.sh
 
   # One job for the whole native/ workspace: guest-agent, hyperrs-elfsum,
   # suidhelper and xtask. The guest agent and xtask are otherwise only built by
