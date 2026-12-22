@@ -91,7 +91,9 @@ defmodule Hyper.Cluster.Scheduler do
           {:ok, pid()} | {:error, term()}
   defp try_on(target, spec, start_fun, stop_fun) do
     if target == node() or target in Node.list() do
-      Hyper.Rpc.call(target, Hyper.Node, :try_run, [spec, start_fun, stop_fun])
+      # A disconnect must not kill a boot between claiming resources and
+      # binding them to the VM.
+      Hyper.Rpc.spawn_call(target, Hyper.Node, :try_run, [spec, start_fun, stop_fun])
     else
       {:error, :node_unreachable}
     end

@@ -5,9 +5,8 @@ defmodule Hyper.RpcTest do
   the process it runs in as it found it; and failures surface exactly as
   `:erpc.call/5` raises them, which every caller's `catch` matches on.
 
-  `:erpc` runs a call to the local node with no timeout in the calling process,
-  context and all, so these calls give one: that runs them in a process of their
-  own, as a call to another node always is.
+  The trace tests use `spawn_call/4` so a local call cannot inherit
+  the caller's context by running inline.
   """
   use ExUnit.Case, async: true
 
@@ -23,7 +22,7 @@ defmodule Hyper.RpcTest do
   test "the function runs in the caller's trace, under the caller's span" do
     Tracer.with_span "caller" do
       caller = Tracer.current_span_ctx()
-      callee = Hyper.Rpc.call(node(), :otel_tracer, :current_span_ctx, [], @timeout_ms)
+      callee = Hyper.Rpc.spawn_call(node(), :otel_tracer, :current_span_ctx, [])
 
       assert :otel_span.is_valid(caller)
       assert :otel_span.trace_id(callee) == :otel_span.trace_id(caller)
@@ -32,7 +31,7 @@ defmodule Hyper.RpcTest do
   end
 
   test "without a trace to join, the function starts none" do
-    callee = Hyper.Rpc.call(node(), :otel_tracer, :current_span_ctx, [], @timeout_ms)
+    callee = Hyper.Rpc.spawn_call(node(), :otel_tracer, :current_span_ctx, [])
 
     refute :otel_span.is_valid(callee)
   end
@@ -48,9 +47,16 @@ defmodule Hyper.RpcTest do
 
   test "a raise in the function reaches the caller as :erpc.call/5 raises it" do
     expected = catch_error(:erpc.call(node(), :erlang, :error, [:boom], @timeout_ms))
-    got = catch_error(Hyper.Rpc.call(node(), :erlang, :error, [:boom], @timeout_ms))
+    got = catch_error(Hyper.Rpc.call(node(), :erlang, :error, [:boom], timeout: @timeout_ms))
 
     assert {:exception, :boom, _stack} = expected
     assert {:exception, :boom, _stack} = got
+  end
+
+  test "both calls surface an expired timeout as an erpc timeout" do
+    for call <- [&Hyper.Rpc.call/5, &Hyper.Rpc.spawn_call/5] do
+      assert catch_error(call.(node(), :timer, :sleep, [@timeout_ms], timeout: 0)) ==
+               {:erpc, :timeout}
+    end
   end
 end

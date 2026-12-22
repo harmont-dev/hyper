@@ -39,7 +39,7 @@ defmodule Hyper.Vm do
 
       vm_id ->
         try do
-          Hyper.Rpc.call(node(vm), Hyper.Node, :fork_vm_local, [vm_id])
+          Hyper.Rpc.spawn_call(node(vm), Hyper.Node, :fork_vm_local, [vm_id])
         catch
           :error, {:erpc, _} -> {:error, :node_unreachable}
         end
