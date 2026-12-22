@@ -156,7 +156,7 @@ defmodule Hyper.Firecracker.Api.Transport do
        do: {:ok, ""}
 
   defp read_body(sock, _status, headers, deadline) do
-    :ok = :inet.setopts(sock, packet: :raw)
+    :ok = :inet.setopts(sock, packet: :raw, packet_size: 0)
 
     cond do
       chunked?(headers) -> read_chunks(sock, [], 0, deadline)
@@ -238,7 +238,7 @@ defmodule Hyper.Firecracker.Api.Transport do
   defp read_line(sock, deadline) do
     :ok = :inet.setopts(sock, packet: :line, packet_size: @max_line_bytes)
     line = recv(sock, 0, deadline)
-    :ok = :inet.setopts(sock, packet: :raw)
+    :ok = :inet.setopts(sock, packet: :raw, packet_size: 0)
 
     case line do
       {:error, :emsgsize} -> {:error, :line_too_long}
