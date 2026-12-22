@@ -288,10 +288,6 @@ The guest's `eth0` holds its `/128` with a default route via `fe80::1`, which
 is `tap0`. The VM's namespace forwards the packet out of `uplink` to its
 default route, `fe80::1` on `vm-veth-N`.
 
-The host forwards traffic for the VM `/80` only through a VM's veth.
-Addresses without a live `/128` route cannot fall back to the uplink
-and trigger neighbour discovery there.
-
 ### Inbound
 
 From the perspective of the external network (ie. internet), Hyper presents VMs
