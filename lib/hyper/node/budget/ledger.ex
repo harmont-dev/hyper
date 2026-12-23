@@ -1,5 +1,5 @@
 defmodule Hyper.Node.Budget.Ledger do
-  @moduledoc false
+  @moduledoc "Owns the table of budget reservations, so they outlive a `Hyper.Node.Budget.Hard` crash."
 
   use GenServer
 

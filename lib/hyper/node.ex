@@ -26,8 +26,11 @@ defmodule Hyper.Node do
       Started before the VM supervisor so the host is networked before any VM
       boots.
 
-    * `Hyper.Node.Budget.Hard` - tracks memory and disk reservations. If it
+    * `Hyper.Node.Budget.Ledger` - holds the reservations themselves. If it
       fails, the VM supervisor stops all local VMs before accounting restarts.
+
+    * `Hyper.Node.Budget.Hard` - admits VMs against the node's memory and disk
+      limits. If it fails, VMs keep running and it rebuilds from the ledger.
 
     * `Hyper.Node.Budget.Supervisor` - monitors soft resource usage and
       publishes the node's available budget to the cluster.

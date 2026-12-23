@@ -1,14 +1,13 @@
 defmodule Hyper.Node.Budget.Hard do
   @moduledoc """
-  Tracks memory and disk reservations for this node's VMs. `Hyper.Node`
-  starts `Hard` before the VM supervisor under `:rest_for_one` so that no VM
-  can outlive the loss of its reservation.
+  Tracks memory and disk reservations for this node's VMs. The reservations
+  live in `Hyper.Node.Budget.Ledger`, so a restarted `Hard` recovers them while
+  the VMs keep running.
 
   "Hard" means the limits are inviolable: a reservation that would push the
   running total past the node's configured `mem_max`/`disk_max`
   (`Hyper.Cfg.Budget`) is refused outright. Callers reserve through
-  `with_budget/2`, which holds the budget for the duration of the callback and
-  releases it afterwards.
+  `reserve/2`, which holds the budget until the owning process dies.
   """
 
   use GenServer
