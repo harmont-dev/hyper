@@ -155,10 +155,21 @@ impl HostNet<'_> {
                 ],
                 action: Action::Drop,
             }))
-            .chain([Rule {
-                matches: vec![Match::Oifname(VM_VETHS.clone()), not_vm_range()],
-                action: Action::Drop,
-            }])
+            .chain([
+                Rule {
+                    matches: vec![Match::Oifname(VM_VETHS.clone()), not_vm_range()],
+                    action: Action::Drop,
+                },
+                // Only a live VM has a /128 route. Never let the uplink's
+                // covering route trigger neighbour discovery for unused IDs.
+                Rule {
+                    matches: vec![
+                        vm_range,
+                        Match::Not(Box::new(Match::Oifname(VM_VETHS.clone()))),
+                    ],
+                    action: Action::Drop,
+                },
+            ])
             .collect(),
         }
         .chain()

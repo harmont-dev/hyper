@@ -5,15 +5,8 @@ config :opentelemetry,
   traces_exporter: :otlp,
   resource: %{service: %{name: "hyper"}}
 
-# Distributed Erlang clustering. Static Epmd strategy for local dev: it connects
-# to the node names listed below (no multicast). Start each node with a matching
-# --name and a shared --cookie, e.g.
-#
-#     iex --name a@127.0.0.1 --cookie hyper -S mix
-#     iex --name b@127.0.0.1 --cookie hyper -S mix
-#
-# Swap the strategy for prod (DNSPoll / EC2 tags). Hyper forwards this straight
-# to libcluster; see `Hyper.Cfg.Cluster`.
+# Local discovery only. For multiple hosts, configure private node names
+# and secure distribution before starting the VM (docs/cookbook/install.md).
 config :hyper, Hyper.Cfg.Cluster,
   topologies: [
     hyper: [

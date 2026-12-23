@@ -1,6 +1,13 @@
 defmodule Hyper.Node.RefcountedRestartTest do
   use ExUnit.Case, async: true
 
+  alias Hyper.Node.FireVMM
+
+  test "a crashed VM supervisor cannot restart with the dead owner's resource claims" do
+    spec = FireVMM.child_spec(%FireVMM.Opts{vm_id: Hyper.Vm.Id.generate()})
+    assert spec.restart == :temporary
+  end
+
   # These three servers are monitor-refcounted and idle-reap: when their last
   # holder goes away they self-terminate with `{:stop, :normal}`, destroying an
   # external device-mapper resource in `terminate/2`. Under a DynamicSupervisor a

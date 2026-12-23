@@ -323,7 +323,10 @@ The host's `inet hyper` table holds the rules that are the same for every VM:
   is dropped. By default these are the special-purpose ranges providers keep
   their networks and metadata services in: private, shared and link-local IPv4,
   unique local IPv6, and the NAT64, 6to4 and IPv4-mapped prefixes that lead
-  back to them.
+  back to them. The defaults also block
+  [Azure WireServer](https://learn.microsoft.com/en-us/azure/virtual-network/what-is-ip-address-168-63-129-16)
+  at `168.63.129.16/32`. If you set a custom list on Azure, include that
+  address and choose a resolver outside the blocked ranges.
 - **No transit access.** New connections into the transit network, and packets
   into it that conntrack can't track, are dropped whatever `blocked` says, so
   neither VMs nor the internet reach it.
