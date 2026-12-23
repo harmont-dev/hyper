@@ -41,12 +41,13 @@ const DSTNAT_PRIORITY: i32 = -100;
 const SRCNAT_PRIORITY: i32 = 100;
 const FILTER_PRIORITY: i32 = 0;
 
-/// The default `[net] blocked`: special-purpose ranges that aren't globally routable, where
-/// providers keep their infrastructure and metadata services ([IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/), [IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/)).
-const DEFAULT_BLOCKED: [&str; 15] = [
+/// The default `[net] blocked` covers special-purpose ranges and provider services
+/// that use globally routable addresses, including Azure WireServer.
+const DEFAULT_BLOCKED: [&str; 16] = [
     "0.0.0.0/8",
     "10.0.0.0/8",
     "100.64.0.0/10",
+    "168.63.129.16/32",
     "169.254.0.0/16",
     "172.16.0.0/12",
     "192.0.0.0/24",
@@ -519,6 +520,9 @@ mod tests {
     }
 
     #[rstest]
+    #[case::azure_wire_server("168.63.129.16/32", Some("168.63.129.16/32"))]
+    #[case::below_wire_server("168.63.129.15/32", None)]
+    #[case::above_wire_server("168.63.129.17/32", None)]
     #[case::ipv4_inside("10.200.0.0/16", Some("10.0.0.0/8"))]
     #[case::ipv4_covering("0.0.0.0/0", Some("0.0.0.0/8"))]
     #[case::ipv4_beside("11.0.0.0/8", None)]
