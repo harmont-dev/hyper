@@ -1,14 +1,13 @@
 defmodule Hyper.Node.Budget.Hard do
   @moduledoc """
-  Hard per-node resource accounting. One `Hard` runs per BEAM node (named
-  `__MODULE__`, started under `Hyper.Node.Budget.Supervisor`) and tracks how much
-  memory and disk the VMs scheduled onto this machine have reserved.
+  Tracks memory and disk reservations for this node's VMs. The reservations
+  live in `Hyper.Node.Budget.Ledger`, so a restarted `Hard` recovers them while
+  the VMs keep running.
 
   "Hard" means the limits are inviolable: a reservation that would push the
   running total past the node's configured `mem_max`/`disk_max`
   (`Hyper.Cfg.Budget`) is refused outright. Callers reserve through
-  `with_budget/2`, which holds the budget for the duration of the callback and
-  releases it afterwards.
+  `reserve/2`, which holds the budget until the owning process dies.
   """
 
   use GenServer
@@ -16,6 +15,7 @@ defmodule Hyper.Node.Budget.Hard do
   use OpenTelemetryDecorator
 
   alias Hyper.Cfg.Budget, as: Config
+  alias Hyper.Node.Budget.Ledger
   alias Hyper.Vm.Instance
   alias Hyper.Vm.Instance.Spec
 
@@ -87,26 +87,6 @@ defmodule Hyper.Node.Budget.Hard do
   end
 
   @doc """
-  Reserve `vm_spec`'s budget, run `callable`, and release the budget afterwards.
-
-  Returns `callable`'s value if the reservation succeeds, or `{:error, reason}`
-  if the node cannot fit the spec. The budget is released even if `callable`
-  raises.
-  """
-  @spec with_budget(Instance.Spec.t(), (-> result)) :: result | {:error, term()}
-        when result: var
-  @decorate with_span("Hyper.Node.Budget.Hard.with_budget", include: [:vm_spec])
-  def with_budget(vm_spec, callable) do
-    with :ok <- GenServer.call(__MODULE__, {:ingest, vm_spec}) do
-      try do
-        callable.()
-      after
-        GenServer.call(__MODULE__, {:egress, vm_spec})
-      end
-    end
-  end
-
-  @doc """
   Reserve `spec`'s budget for the lifetime of `owner`.
 
   Atomic: refuses (`{:error, reason}`) if `spec` does not fit remaining headroom.
@@ -125,7 +105,7 @@ defmodule Hyper.Node.Budget.Hard do
 
   @impl true
   def init(_opts) do
-    {:ok, State.zero()}
+    {:ok, Enum.reduce(Ledger.entries(), State.zero(), &hold/2)}
   end
 
   @impl true
@@ -134,24 +114,11 @@ defmodule Hyper.Node.Budget.Hard do
   end
 
   @impl true
-  def handle_call({:ingest, spec}, _from, state) do
-    case fits(state, spec) do
-      :ok -> {:reply, :ok, State.bump(state, spec)}
-      {:error, _} = err -> {:reply, err, state}
-    end
-  end
-
-  @impl true
-  def handle_call({:egress, spec}, _from, state) do
-    {:reply, :ok, State.cut(state, spec)}
-  end
-
-  @impl true
   def handle_call({:reserve, spec, owner}, _from, state) do
     case fits(state, spec) do
       :ok ->
-        ref = Process.monitor(owner)
-        state = state |> State.bump(spec) |> State.track(ref, spec)
+        :ok = Ledger.record(owner, spec)
+        state = hold({owner, spec}, state)
         republish()
         {:reply, :ok, state}
 
@@ -173,7 +140,9 @@ defmodule Hyper.Node.Budget.Hard do
   end
 
   @impl true
-  def handle_info({:DOWN, ref, :process, _pid, _reason}, state) do
+  def handle_info({:DOWN, ref, :process, owner, _reason}, state) do
+    :ok = Ledger.forget(owner)
+
     case State.untrack(state, ref) do
       {nil, state} ->
         {:noreply, state}
@@ -186,6 +155,12 @@ defmodule Hyper.Node.Budget.Hard do
 
   @impl true
   def handle_info(_msg, state), do: {:noreply, state}
+
+  @spec hold({pid(), Instance.Spec.t()}, State.t()) :: State.t()
+  defp hold({owner, spec}, state) do
+    ref = Process.monitor(owner)
+    state |> State.bump(spec) |> State.track(ref, spec)
+  end
 
   # Re-publish this node's NodeState after any reservation change. Guarded so
   # Hard runs standalone when no advertiser is present.
