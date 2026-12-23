@@ -27,7 +27,7 @@ defmodule Hyper.Img do
   # `Ecto.Multi` is an opaque struct; building it through the pipe trips
   # dialyzer's opacity check (a known Ecto false positive), so silence it for the
   # one function that assembles a Multi.
-  @dialyzer {:no_opaque, record_verified: 3, record_derived: 3}
+  @dialyzer {:no_opaque, record: 3, record_derived: 3}
 
   @doc """
   Ingest the image file at `path` into the cluster and return its
@@ -379,17 +379,6 @@ defmodule Hyper.Img do
   # no-op. The blob is inserted before the layer so the FK is satisfied.
   @spec record(id(), String.t(), non_neg_integer()) :: :ok | {:error, term()}
   defp record(id, label, size) do
-    # Recheck the published bytes, including reused files, before opening
-    # the transaction so a large image never holds a database lock while hashing.
-    case content_id(final_path(id)) do
-      {:ok, ^id} -> record_verified(id, label, size)
-      {:ok, _other} -> {:error, :content_mismatch}
-      {:error, _} = err -> err
-    end
-  end
-
-  @spec record_verified(id(), String.t(), non_neg_integer()) :: :ok | {:error, term()}
-  defp record_verified(id, label, size) do
     multi =
       Ecto.Multi.new()
       |> Ecto.Multi.insert(
