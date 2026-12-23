@@ -1,9 +1,9 @@
-defmodule Hyper.Grpc.Pageable do
+defmodule Hyper.Pageable do
   @moduledoc """
-  Contract a resource must satisfy to be paginated by `Hyper.Grpc.Page`.
+  Contract a resource must satisfy to be paginated by `Hyper.Page`.
 
   A conforming module declares how one element of a collection is ordered and
-  what page sizes are allowed. `Hyper.Grpc.Page` is generic over any such module,
+  what page sizes are allowed. `Hyper.Page` is generic over any such module,
   so a new resource-listing RPC gets AIP-158 keyset pagination by implementing
   this behaviour rather than copying the paginator.
 
@@ -14,7 +14,7 @@ defmodule Hyper.Grpc.Pageable do
       last key seen, not a position, so elements appearing or disappearing
       between calls cannot shift a page or skip/duplicate an element.
     * The cursor's **lexicographic (byte) order matches the resource's intended
-      total order**. `Hyper.Grpc.Page` sorts and compares cursors as binaries.
+      total order**. `Hyper.Page` sorts and compares cursors as binaries.
       A key that is not already an order-preserving binary (e.g. an integer id)
       must be encoded to one here -- zero-padded or fixed-width big-endian -- so
       byte order matches the logical order. Returning, say, `Integer.to_string/1`

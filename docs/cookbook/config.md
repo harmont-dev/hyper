@@ -176,6 +176,48 @@ cred = { cert = "/etc/hyper/tls/cert.pem", key = "/etc/hyper/tls/key.pem" }
 ```
 <!-- tabs close -->
 
+## HTTP Server Configuration
+
+Hyper supports an HTTP interface to the cluster. The server is disabled by
+default. When enabled, it serves `Hyper.Http.Router` over plain HTTP using
+Plug.Cowboy.
+
+| Config Key        | `config.exs`       | `config.toml` | Default | Notes |
+| ----------------- | ------------------ | ------------- | ------- | ----- |
+| `enabled`         | `.enabled`         | `.enabled`    | `false` | Whether the HTTP server starts. |
+| `port`            | `.port`            | `.port`       | `8081`  | The port on which to serve the interface. |
+| `http_server_opts`| `.http_server_opts`| `.options`    | `[]`    | Options forwarded to Plug.Cowboy, e.g. `[ip: {0, 0, 0, 0}]`. In TOML, use an inline table such as `{ ip = "0.0.0.0" }`. |
+
+`config.exs` wins over `config.toml`, then defaults. The server binds to
+`127.0.0.1` unless an `ip` is supplied. TLS credentials are not configurable
+yet.
+
+> #### Uniqueness {: .info}
+>
+> If you enable the HTTP server everywhere using homogeneous configuration,
+> each node starts its own HTTP server. That is valid, but if you want a single
+> entrypoint, enable it conditionally in `config.exs`.
+
+<!-- tabs open -->
+### `config.exs`
+
+```elixir
+config :hyper, Hyper.Cfg.Http,
+  enabled: true,
+  port: 8080,
+  http_server_opts: [ip: {0, 0, 0, 0}]
+```
+
+### `config.toml`
+
+```toml
+[http_server]
+enabled = true
+port = 8080
+options = { ip = "0.0.0.0" }
+```
+<!-- tabs close -->
+
 ## Telemetry Configuration
 
 You can configure telemetry with Hyper by adding this section to your

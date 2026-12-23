@@ -1,6 +1,6 @@
-defmodule Hyper.Grpc.Pageable.Vm do
+defmodule Hyper.Pageable.Vm do
   @moduledoc false
-  @behaviour Hyper.Grpc.Pageable
+  @behaviour Hyper.Pageable
 
   @impl true
   @spec cursor({Hyper.Vm.Id.t(), node()}) :: binary()
