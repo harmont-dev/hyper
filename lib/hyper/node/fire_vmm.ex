@@ -83,22 +83,16 @@ defmodule Hyper.Node.FireVMM do
 
   @spec child_spec(Opts.t()) :: Supervisor.child_spec()
   def child_spec(opts) do
-    # Keyed by VM id and :transient so a cleanly-stopped VM is not rebooted by
-    # the node-level DynamicSupervisor.
     %{
       id: {__MODULE__, opts.vm_id},
       start: {__MODULE__, :start_link, [opts]},
       type: :supervisor,
-      restart: :transient
+      restart: :temporary
     }
   end
 
   @impl true
   def init(opts) do
-    # Self-register the cluster routing entry here rather than via a start name;
-    # see `Hyper.Cluster.Routing.register_self/1`. A fresh random vm_id never
-    # collides, so `:already_registered` only happens against a stale dead
-    # incarnation - decline the start and let the supervisor retry clean.
     case Hyper.Cluster.Routing.register_self({opts.vm_id, :supervisor}) do
       :ok ->
         children =
