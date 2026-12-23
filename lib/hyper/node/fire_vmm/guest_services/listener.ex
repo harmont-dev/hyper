@@ -19,12 +19,13 @@ defmodule Hyper.Node.FireVMM.GuestServices.Listener do
   defmodule Opts do
     @moduledoc false
 
-    @enforce_keys [:vm_id, :services]
-    defstruct [:vm_id, :services]
+    @enforce_keys [:vm_id, :services, :header_timeout]
+    defstruct [:vm_id, :services, :header_timeout]
 
     @type t :: %__MODULE__{
             vm_id: Hyper.Vm.Id.t(),
-            services: [GuestService.t()]
+            services: [GuestService.t()],
+            header_timeout: Time.t()
           }
   end
 
@@ -35,7 +36,7 @@ defmodule Hyper.Node.FireVMM.GuestServices.Listener do
   def admit(listener, name), do: GenServer.call(listener, {:admit, name})
 
   @impl GenServer
-  def init(%Opts{vm_id: vm_id, services: services}) do
+  def init(%Opts{vm_id: vm_id, services: services, header_timeout: header_timeout}) do
     Process.flag(:trap_exit, true)
     path = Jailer.host_guest_socket(vm_id)
     _ = File.rm(path)
@@ -62,6 +63,7 @@ defmodule Hyper.Node.FireVMM.GuestServices.Listener do
        listen: listen,
        conns: conns,
        services: Map.new(services, &{&1.name, &1}),
+       header_timeout: header_timeout,
        admitted: %{}
      }, {:continue, :accept}}
   end
@@ -110,14 +112,14 @@ defmodule Hyper.Node.FireVMM.GuestServices.Listener do
   end
 
   @spec accept_loop(map(), pid(), {integer() | nil, non_neg_integer()}, boolean()) :: :ok
-  defp accept_loop(%{listen: listen, conns: conns} = state, listener, window, failing?) do
+  defp accept_loop(%{listen: listen} = state, listener, window, failing?) do
     case :gen_tcp.accept(listen) do
       {:ok, socket} ->
         {window, allowed?} = tick(window, System.monotonic_time(:second))
 
         _ =
           if allowed?,
-            do: hand_off(socket, conns, listener, state.vm_id),
+            do: hand_off(socket, listener, state),
             else: :gen_tcp.close(socket)
 
         accept_loop(state, listener, window, false)
@@ -143,9 +145,11 @@ defmodule Hyper.Node.FireVMM.GuestServices.Listener do
   defp tick({second, count}, second), do: {{second, count + 1}, count < @accepts_per_second}
   defp tick(_window, second), do: {{second, 1}, true}
 
-  @spec hand_off(:gen_tcp.socket(), pid(), pid(), Hyper.Vm.Id.t()) :: :ok
-  defp hand_off(socket, conns, listener, vm_id) do
-    with {:ok, pid} <- DynamicSupervisor.start_child(conns, {Connection, {listener, vm_id}}),
+  @spec hand_off(:gen_tcp.socket(), pid(), map()) :: :ok
+  defp hand_off(socket, listener, state) do
+    connection = {Connection, {listener, state.vm_id, state.header_timeout}}
+
+    with {:ok, pid} <- DynamicSupervisor.start_child(state.conns, connection),
          :ok <- :gen_tcp.controlling_process(socket, pid) do
       Connection.serve(pid, socket)
     else

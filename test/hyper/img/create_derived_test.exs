@@ -171,4 +171,24 @@ defmodule Hyper.Img.CreateDerivedTest do
                {:error, {:image_exceeds_disk, size, type}}
     end
   end
+
+  @tag :external
+  test "failed publication cannot unlink a delta backing another image" do
+    size = Information.gib(2)
+    {:ok, first} = Img.create(consumable!(:crypto.strong_rand_bytes(4096)))
+    {:ok, second} = Img.create(consumable!(:crypto.strong_rand_bytes(4096)))
+    bytes = :crypto.strong_rand_bytes(2048)
+    {:ok, image} = Img.create_derived(first, consumable!(bytes), size)
+    path = Path.join(Dirs.layer_dir(), "layer_#{blob_id(bytes)}.img")
+
+    # Recreate the state at rollback without relying on scheduler timing:
+    # the failing writer creates the file, but another image references it.
+    File.rm!(path)
+
+    assert {:error, {:record_failed, :image, _}} =
+             Img.create_derived(second, consumable!(bytes), size, label: :invalid)
+
+    assert File.read(path) == {:ok, bytes}
+    assert Enum.map(Image.resolve_chain(image), & &1.id) == [first, blob_id(bytes)]
+  end
 end

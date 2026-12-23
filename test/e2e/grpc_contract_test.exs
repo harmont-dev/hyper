@@ -68,6 +68,11 @@ defmodule Hyper.E2e.GrpcContractTest do
     assert child_node != ""
 
     on_exit(fn -> Stub.stop_vm(channel, %StopVmRequest{vm_id: child_id}) end)
+
+    assert Hyper.E2e.poll_until(
+             fn -> to_string(Hyper.whereis(child_id)) == child_node end,
+             :timer.seconds(30)
+           )
   end
 
   defp ensure_node_deps! do

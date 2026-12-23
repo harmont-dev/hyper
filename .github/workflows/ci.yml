@@ -18,9 +18,6 @@ jobs:
     name: Elixir (mix check)
     runs-on: ubuntu-latest
     env:
-      # setup-beam caches hex/rebar; MIX_ENV is overridden per-step where :test
-      # is needed (ecto + test). compile/format/credo/dialyzer run in :dev so the
-      # dev-only deps (dialyxir, credo) are available.
       MIX_ENV: dev
     services:
       postgres:
@@ -83,21 +80,6 @@ jobs:
         with:
           workspaces: native
 
-      - name: Compile (warnings as errors)
-        # --force matches the `mix check` alias: re-surfaces warnings even on a
-        # cached _build, where an unchanged module would otherwise be skipped.
-        run: mix compile --warnings-as-errors --force
-
-      - name: Check formatting
-        run: mix format --check-formatted
-
-      - name: Credo
-        run: mix credo --strict
-
-      # Broken or hidden references in docs only surface when ExDoc runs.
-      - name: Docs (warnings as errors)
-        run: mix docs --warnings-as-errors
-
       - name: Create and migrate test DB
         env:
           MIX_ENV: test
@@ -109,14 +91,12 @@ jobs:
           mix ecto.create -r Hyper.Img.Db.Repo
           mix ecto.migrate -r Hyper.Img.Db.Repo
 
-      - name: Test + coverage (warnings as errors)
-        env:
-          MIX_ENV: test
-        # coveralls.json wraps `mix test` (so --no-start / --warnings-as-errors
-        # still apply) and writes cover/excoveralls.json for the Codecov upload.
-        # --no-start: the supervision tree provisions a real Firecracker host
-        # under /srv/hyper, unavailable on a CI runner.
-        run: mix coveralls.json --no-start --warnings-as-errors
+      - name: Run mix check with coverage
+        run: mix check
+
+      # Broken or hidden references in docs only surface when ExDoc runs.
+      - name: Docs (warnings as errors)
+        run: mix docs --warnings-as-errors
 
       # !cancelled() (not always()) uploads results on test PASS or FAIL -- the
       # point of Test Analytics is failure/flake history -- while still skipping
@@ -150,9 +130,6 @@ jobs:
           files: cover/excoveralls.json
           flags: elixir
           fail_ci_if_error: true
-
-      - name: Dialyzer
-        run: mix dialyzer
 
   shellcheck:
     name: ShellCheck

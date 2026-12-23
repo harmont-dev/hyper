@@ -10,6 +10,7 @@
 //! - outbound, exactly the ports in its blocked ranges never leave it;
 //! - VMs reach each other over their public IPv6 addresses only on the ports the
 //!   receiving VM opened;
+//! - a destination in the VM range with no VM route never reaches the uplink;
 //! - DNS to the gateway reaches the resolver, and nothing else on the gateway answers;
 //! - `vm_firewall` takes effect on the next connection.
 #![cfg(feature = "insecure_mode")]
@@ -461,6 +462,19 @@ fn a_launched_node_carries_exactly_what_the_cookbook_allows_as_root(
     let lab = require!(Upstream::Routed);
 
     assert_eq!(lab.reaches(from, proto, to.parse().unwrap()), reachable);
+}
+
+#[rstest]
+fn an_unassigned_vm_address_never_reaches_the_uplink_as_root() {
+    let lab = require!(Upstream::Routed);
+    // Put an unused VM address on the WAN listener so a leaked connection
+    // succeeds instead of timing out for lack of a destination.
+    let wan = lab.wan.get().rtnl().unwrap();
+    up(&wan, "lo", &["2001:db8::1:0:0:3/128"]);
+    let reaches = |to: &str| lab.reaches(Src::Guest(Vm::A), Proto::Tcp, to.parse().unwrap());
+
+    assert!(reaches("[2001:db8:ffff::1]:7202"));
+    assert!(!reaches("[2001:db8::1:0:0:3]:7202"));
 }
 
 #[rstest]

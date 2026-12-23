@@ -59,9 +59,13 @@ defmodule Hyper.Node.FireVMM.GuestServicesTest do
     :ok
   end
 
-  defp start(services) do
+  defp start(services, header_timeout \\ Unit.Time.s(5)) do
     {:ok, services} = GuestService.resolve_all(services)
-    start_supervised!({Listener, %Listener.Opts{vm_id: @vm_id, services: services}})
+
+    start_supervised!(
+      {Listener,
+       %Listener.Opts{vm_id: @vm_id, services: services, header_timeout: header_timeout}}
+    )
   end
 
   defp echo(overrides \\ []),
@@ -107,8 +111,8 @@ defmodule Hyper.Node.FireVMM.GuestServicesTest do
   end
 
   test "a guest that never finishes its header is closed" do
-    start([echo()])
-    assert :gen_tcp.recv(guest("ech"), 0, 7_000) == {:error, :closed}
+    start([echo()], Unit.Time.ms(100))
+    assert :gen_tcp.recv(guest("ech"), 0, 2_000) == {:error, :closed}
   end
 
   test "a handler that raises loses its own connection only, and logs a bounded line" do

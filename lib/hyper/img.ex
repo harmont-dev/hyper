@@ -50,8 +50,8 @@ defmodule Hyper.Img do
     with :ok <- check_label(label),
          {:ok, %File.Stat{size: size}} <- File.stat(path),
          {:ok, id} <- content_id(path),
-         {:ok, final, origin} <- publish(path, id),
-         :ok <- record_or_rollback(id, label, size, final, origin) do
+         :ok <- publish(path, id),
+         :ok <- record(id, label, size) do
       {:ok, id}
     else
       {:error, _} = err ->
@@ -104,15 +104,9 @@ defmodule Hyper.Img do
     with :ok <- holds_parent(parent_img_id, device_size),
          {:ok, %File.Stat{size: size}} <- File.stat(delta_path),
          {:ok, blob_id} <- content_id(delta_path),
-         {:ok, final, origin} <- publish(delta_path, blob_id),
+         :ok <- publish(delta_path, blob_id),
          img_id = derived_image_id(parent_img_id, blob_id, device_size),
-         :ok <-
-           record_derived_or_rollback(
-             {img_id, label, device_size},
-             {blob_id, size},
-             parent_img_id,
-             {final, origin}
-           ) do
+         :ok <- record_derived({img_id, label, device_size}, {blob_id, size}, parent_img_id) do
       {:ok, img_id}
     else
       {:error, _} = err ->
@@ -250,23 +244,6 @@ defmodule Hyper.Img do
     end
   end
 
-  @spec record_derived_or_rollback(
-          {id(), String.t(), Unit.Information.t()},
-          {String.t(), non_neg_integer()},
-          id(),
-          {Path.t(), :created | :reused}
-        ) :: :ok | {:error, term()}
-  defp record_derived_or_rollback(image, delta, parent_img_id, {final, origin}) do
-    case record_derived(image, delta, parent_img_id) do
-      :ok ->
-        :ok
-
-      {:error, _} = err ->
-        _ = if origin == :created, do: File.rm(final), else: :ok
-        err
-    end
-  end
-
   # One transaction: delta blob, derived image, and the full chain rows. All
   # idempotent upserts, mirroring record/3.
   @spec record_derived(
@@ -319,21 +296,6 @@ defmodule Hyper.Img do
     end)
   end
 
-  # Record the image; if the DB write fails, roll back a file we just created (a
-  # reused file pre-existed and may back another image, so leave it).
-  @spec record_or_rollback(id(), String.t(), non_neg_integer(), Path.t(), :created | :reused) ::
-          :ok | {:error, term()}
-  defp record_or_rollback(id, label, size, final, origin) do
-    case record(id, label, size) do
-      :ok ->
-        :ok
-
-      {:error, _} = err ->
-        _ = if origin == :created, do: File.rm(final), else: :ok
-        err
-    end
-  end
-
   # Streaming sha256 of `path`, lowercase hex -- the content address.
   @spec content_id(Path.t()) :: {:ok, id()} | {:error, term()}
   @decorate with_span("Hyper.Img.content_id", include: [:path])
@@ -343,9 +305,9 @@ defmodule Hyper.Img do
     e -> {:error, {:hash_failed, Exception.message(e)}}
   end
 
-  # Move `src` into the store at its content-addressed path. If the destination
-  # already exists (identical bytes already published), drop `src` and reuse it.
-  @spec publish(Path.t(), id()) :: {:ok, Path.t(), :created | :reused} | {:error, term()}
+  # Once a name is visible another image may already rely on it, even if
+  # our own transaction fails. Only drop_blob/1 may unlink a published file.
+  @spec publish(Path.t(), id()) :: :ok | {:error, term()}
   @decorate with_span("Hyper.Img.publish", include: [:id])
   defp publish(src, id) do
     File.mkdir_p!(Hyper.Cfg.Dirs.layer_dir())
@@ -354,37 +316,30 @@ defmodule Hyper.Img do
     if File.exists?(final) do
       Logger.info("image #{id} already present in store; reusing")
       _ = File.rm(src)
-      {:ok, final, :reused}
+      :ok
     else
-      case place(src, final) do
-        {:ok, ^final} -> {:ok, final, :created}
-        {:error, _} = err -> err
+      case File.rename(src, final) do
+        :ok -> :ok
+        {:error, :exdev} -> copy_into_store(src, final)
+        {:error, reason} -> {:error, {:publish_failed, reason}}
       end
     end
   end
 
-  # An atomic rename when `src` is on the store's filesystem; a copy-then-drop
-  # across filesystems (rename can't cross a mount).
-  @spec place(Path.t(), Path.t()) :: {:ok, Path.t()} | {:error, term()}
-  defp place(src, final) do
-    case File.rename(src, final) do
-      :ok ->
-        {:ok, final}
-
-      {:error, :exdev} ->
-        case File.cp(src, final) do
-          :ok ->
-            _ = File.rm(src)
-            {:ok, final}
-
-          {:error, reason} ->
-            _ = File.rm(final)
-            {:error, {:publish_failed, reason}}
-        end
-
-      {:error, reason} ->
-        {:error, {:publish_failed, reason}}
-    end
+  # A cross-device copy must stay invisible until all its bytes have landed.
+  @spec copy_into_store(Path.t(), Path.t()) :: :ok | {:error, term()}
+  defp copy_into_store(src, final) do
+    Sys.Tmp.with_tmpfile(Path.dirname(final), ".incoming", fn tmp ->
+      with :ok <- File.cp(src, tmp),
+           :ok <- File.rename(tmp, final) do
+        _ = File.rm(src)
+        :ok
+      else
+        {:error, reason} -> {:error, {:publish_failed, reason}}
+      end
+    end)
+  rescue
+    e in File.Error -> {:error, {:publish_failed, e.reason}}
   end
 
   @spec final_path(id()) :: Path.t()

@@ -79,10 +79,8 @@ defmodule Hyper.Img.OciLoader do
              script_path = Path.join(tmp, "ext4-ownership"),
              :ok <- File.write(script_path, script),
              :ok <- stage_agent(rootfs, arch),
-             {:ok, {content, files}} <- dir_usage(rootfs),
-             params = ext4_params(content, files),
-             {:ok, staged} <- build_ext4(rootfs, params, script_path) do
-          Hyper.Img.create(staged, label: label)
+             {:ok, {content, files}} <- dir_usage(rootfs) do
+          publish_ext4(rootfs, ext4_params(content, files), script_path, label)
         end
       end)
     end
@@ -285,17 +283,25 @@ defmodule Hyper.Img.OciLoader do
     end
   end
 
-  # Staged inside `layer_dir` so the later publish is an atomic same-filesystem
-  # rename. `-N` pins the inode count (the default ratio starves file-dense
-  # trees); the staged file is removed if mke2fs fails.
-  @spec build_ext4(Path.t(), {Information.t(), pos_integer()}, Path.t()) ::
-          {:ok, Path.t()} | {:error, term()}
-  defp build_ext4(rootfs, {size, inodes}, ownership_script) do
-    Logger.debug("oci: building #{Information.as_mib(size)} MiB ext4 rootfs (#{inodes} inodes)")
-    File.mkdir_p!(Hyper.Cfg.Dirs.layer_dir())
+  # Reserve a unique inode in the shared store before mke2fs -F can write
+  # it. A VM-local counter can collide with a simultaneous load on another node.
+  @spec publish_ext4(Path.t(), {Information.t(), pos_integer()}, Path.t(), String.t()) ::
+          {:ok, Hyper.Img.id()} | {:error, term()}
+  defp publish_ext4(rootfs, params, ownership_script, label) do
+    dir = Hyper.Cfg.Dirs.layer_dir()
+    File.mkdir_p!(dir)
 
-    staged =
-      Path.join(Hyper.Cfg.Dirs.layer_dir(), ".incoming-#{System.unique_integer([:positive])}.img")
+    Sys.Tmp.with_tmpfile(dir, ".incoming", fn staged ->
+      with :ok <- build_ext4(rootfs, params, staged),
+           :ok <- Debugfs.apply_script(staged, ownership_script) do
+        Hyper.Img.create(staged, label: label)
+      end
+    end)
+  end
+
+  @spec build_ext4(Path.t(), {Information.t(), pos_integer()}, Path.t()) :: :ok | {:error, term()}
+  defp build_ext4(rootfs, {size, inodes}, staged) do
+    Logger.debug("oci: building #{Information.as_mib(size)} MiB ext4 rootfs (#{inodes} inodes)")
 
     args =
       ["-t", "ext4", "-F", "-q", "-b", to_string(Information.as_bytes(@block_size))] ++
@@ -304,14 +310,7 @@ defmodule Hyper.Img.OciLoader do
         ["-E", "resize=#{max_online_resize_blocks()},lazy_itable_init=0,lazy_journal_init=1"] ++
         ["-d", rootfs, staged, "#{Information.as_mib(size)}M"]
 
-    with :ok <- tag(cmd(Hyper.Cfg.Tools.mke2fs(), args), :mke2fs),
-         :ok <- Debugfs.apply_script(staged, ownership_script) do
-      {:ok, staged}
-    else
-      {:error, _} = err ->
-        _ = File.rm(staged)
-        err
-    end
+    tag(cmd(Hyper.Cfg.Tools.mke2fs(), args), :mke2fs)
   end
 
   @spec max_online_resize_blocks() :: pos_integer()

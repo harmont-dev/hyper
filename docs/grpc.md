@@ -85,6 +85,14 @@ print(loaded.img_id)  # pass this to CreateVm
 
 You can create new VMs with the `CreateVm` RPC.
 
+If placement loses contact with the chosen node, `UNAVAILABLE` includes
+`placement uncertain for vm_id=<id>`. The VM may still start. Use that ID with
+`GetVm` or `StopVm` once connectivity returns. Retrying `CreateVm` could start
+a second VM.
+
+`ForkVm` reports the child's ID the same way. If its `UNAVAILABLE` has no
+`vm_id`, no child was started.
+
 ```python
 created = await client.CreateVm(
     hyper_pb2.CreateVmRequest(

@@ -131,15 +131,13 @@ defmodule Hyper.Node.FireVMM.Daemon do
     opts = %{opts | firewall: Hyper.Node.FireVMM.Policy.current(id)}
     cmd = Jailer.command(opts, Hyper.Node.Img.Mutable.blk_path(mutable))
 
-    # Surface what the jailed process actually does: `log_output` routes the
-    # helper/jailer/firecracker stdout+stderr (guest serial console included)
-    # to the Logger, and `exit_status_to_reason` turns MuonTrap's opaque
-    # `:error_exit_status` into `{:firecracker_exited, status}` so a crash
-    # report names the real exit code instead of hiding it.
+    # Firecracker writes the guest-controlled serial console to stdout.
+    # Let MuonTrap discard it before it reaches the BEAM, keeping stderr
+    # and the actual exit status for diagnosing failed launches.
     daemon_opts = [
       log_output: :info,
       log_prefix: "vm #{id} firecracker: ",
-      stderr_to_stdout: true,
+      capture_stderr_only: true,
       exit_status_to_reason: &{:firecracker_exited, &1}
     ]
 
