@@ -2,7 +2,7 @@ defmodule Hyper.Node.Budget.HardRestartTest do
   use ExUnit.Case, async: false
 
   alias Hyper.Cfg.{Budget, Toml}
-  alias Hyper.Node.Budget.Hard
+  alias Hyper.Node.Budget.{Hard, Ledger}
   alias Hyper.Node.Net.Ip.Host
   alias Hyper.Node.VMSupervisor
 
@@ -25,30 +25,70 @@ defmodule Hyper.Node.Budget.HardRestartTest do
     {:ok, _} = Budget.load()
     start_supervised!(Hyper.Cluster.Budget)
     start_supervised!(Hyper.Node.Layer)
-    :ok
-  end
 
-  test "losing the hard budget shuts down the VMs whose reservations were lost" do
     {:ok, {_, children}} = Hyper.Node.init(@host)
     group = start_supervised!(Enum.find(children, &(&1.id == :vms)))
-    hard = Process.whereis(Hard)
-    before = Hard.headroom()
+    idle = Hard.headroom()
 
     {:ok, vm} =
-      DynamicSupervisor.start_child(VMSupervisor, {Task, fn -> Process.sleep(:infinity) end})
+      DynamicSupervisor.start_child(VMSupervisor, %{
+        id: :vm,
+        start: {Task, :start_link, [fn -> Process.sleep(:infinity) end]},
+        restart: :temporary
+      })
 
-    ref = Process.monitor(vm)
-    assert :ok = Hard.reserve(Hyper.Vm.Instance.spec(:micro), vm)
-    refute Hard.headroom() == before
+    :ok = Hard.reserve(Hyper.Vm.Instance.spec(:micro), vm)
+    reserved = Hard.headroom()
+    refute reserved == idle
 
-    Process.exit(hard, :kill)
+    %{group: group, vm: vm, idle: idle, reserved: reserved}
+  end
 
-    assert_receive {:DOWN, ^ref, :process, ^vm, :shutdown}, 1_000
+  test "a VM and its reservation both survive a hard budget crash", ctx do
+    hard = Process.whereis(Hard)
+    kill(hard)
 
-    assert {Hard, replacement, :worker, _} =
-             List.keyfind(Supervisor.which_children(group), Hard, 0)
+    assert eventually(fn -> Process.whereis(Hard) not in [nil, hard] end)
+    assert Process.alive?(ctx.vm)
+    assert Hard.headroom() == ctx.reserved
 
-    assert is_pid(replacement) and replacement != hard
-    assert Hard.headroom() == before
+    kill(ctx.vm)
+    assert eventually(fn -> Hard.headroom() == ctx.idle end)
+    assert Ledger.entries() == []
+  end
+
+  test "a VM that dies while the hard budget is down holds nothing once it returns", ctx do
+    :ok = Supervisor.terminate_child(ctx.group, Hard)
+    kill(ctx.vm)
+    {:ok, _} = Supervisor.restart_child(ctx.group, Hard)
+
+    assert eventually(fn -> Hard.headroom() == ctx.idle end)
+    assert Ledger.entries() == []
+  end
+
+  test "losing the ledger shuts down the VMs whose reservations were lost", ctx do
+    ref = Process.monitor(ctx.vm)
+    kill(Process.whereis(Ledger))
+
+    assert_receive {:DOWN, ^ref, :process, _, :shutdown}, 1_000
+    assert eventually(fn -> Process.whereis(Hard) != nil end)
+    assert Hard.headroom() == ctx.idle
+  end
+
+  defp kill(pid) do
+    ref = Process.monitor(pid)
+    Process.exit(pid, :kill)
+    assert_receive {:DOWN, ^ref, :process, ^pid, :killed}, 1_000
+  end
+
+  defp eventually(check, attempts \\ 100)
+  defp eventually(_check, 0), do: false
+
+  defp eventually(check, attempts) do
+    check.() ||
+      (
+        Process.sleep(10)
+        eventually(check, attempts - 1)
+      )
   end
 end

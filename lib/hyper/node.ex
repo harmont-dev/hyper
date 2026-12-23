@@ -68,9 +68,9 @@ defmodule Hyper.Node do
       Hyper.Node.Users,
       {Net, host},
       {Registry, keys: :unique, name: FireVMM.Policy.registry()},
-      # Losing the ledger must stop every VM before a fresh ledger can admit work.
-      Hyper.Node.Budget.Hard,
+      Hyper.Node.Budget.Ledger,
       {DynamicSupervisor, name: @vm_sup, strategy: :one_for_one},
+      Hyper.Node.Budget.Hard,
       Hyper.Node.Budget.Supervisor
     ]
 
