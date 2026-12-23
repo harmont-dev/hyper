@@ -23,6 +23,12 @@ defmodule Hyper do
   """
   @spec create_vm(Hyper.Vm.Spec.t()) :: {:ok, Hyper.Vm.t()} | {:error, term()}
   def create_vm(%Hyper.Vm.Spec{} = spec) do
+    with {:ok, {_vm_id, pid}} <- place_vm(spec), do: {:ok, pid}
+  end
+
+  @doc false
+  @spec place_vm(Hyper.Vm.Spec.t()) :: {:ok, {Hyper.Vm.Id.t(), Hyper.Vm.t()}} | {:error, term()}
+  def place_vm(%Hyper.Vm.Spec{} = spec) do
     with {:ok, arch} <- resolve_arch(spec.arch),
          {:ok, guest_services} <- Hyper.GuestService.resolve_all(spec.guest_services),
          :ok <- fits_disk(spec.img_id, spec.type) do
@@ -39,7 +45,7 @@ defmodule Hyper do
       layers = Hyper.Img.Db.Image.chain_sizes(spec.img_id)
 
       case Hyper.Cluster.Scheduler.run(instance_spec, layers, start_fun, stop_fun) do
-        {:ok, {_node, pid}} -> {:ok, pid}
+        {:ok, {_node, pid}} -> {:ok, {vm_id, pid}}
         {:error, :node_unreachable} -> {:error, {:placement_unknown, vm_id}}
         {:error, _} = err -> err
       end
@@ -250,9 +256,16 @@ defmodule Hyper do
   """
   @spec fork_vm(Hyper.Vm.Id.t()) :: {:ok, Hyper.Vm.t()} | {:error, term()}
   def fork_vm(vm_id) when is_binary(vm_id) do
+    with {:ok, {_child_id, child}} <- place_fork(vm_id), do: {:ok, child}
+  end
+
+  @doc false
+  @spec place_fork(Hyper.Vm.Id.t()) ::
+          {:ok, {Hyper.Vm.Id.t(), Hyper.Vm.t()}} | {:error, term()}
+  def place_fork(vm_id) when is_binary(vm_id) do
     case Hyper.Cluster.Routing.supervisor_of(vm_id) do
       nil -> {:error, :not_found}
-      pid -> Hyper.Vm.fork(pid)
+      pid -> Hyper.Vm.place_fork(pid)
     end
   end
 

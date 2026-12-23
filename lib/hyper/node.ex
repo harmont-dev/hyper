@@ -238,12 +238,11 @@ defmodule Hyper.Node do
   The guest is asked to `sync` first (best-effort); the snapshot is otherwise
   crash-consistent, like a power cut.
   """
-  @spec fork_vm_local(Hyper.Vm.Id.t()) :: {:ok, pid()} | {:error, term()}
-  @decorate with_span("Hyper.Node.fork_vm_local", include: [:parent_vm_id])
-  def fork_vm_local(parent_vm_id) do
+  @spec fork_vm_local(Hyper.Vm.Id.t(), Hyper.Vm.Id.t()) :: {:ok, pid()} | {:error, term()}
+  @decorate with_span("Hyper.Node.fork_vm_local", include: [:parent_vm_id, :child_vm_id])
+  def fork_vm_local(parent_vm_id, child_vm_id) do
     with {:ok, parent} <- describe_vm(parent_vm_id) do
       _ = quiesce(parent_vm_id)
-      child_vm_id = Hyper.Vm.Id.generate()
       spec = Hyper.Vm.Instance.spec(parent.type)
 
       try_run(spec, fn -> start_forked_vm(child_vm_id, parent) end, &stop_image_vm/1)

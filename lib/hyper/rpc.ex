@@ -26,6 +26,18 @@ defmodule Hyper.Rpc do
     do_call(node, {module, fun, args}, opts, %{always_spawn: true})
   end
 
+  @spec attempt(node(), module(), atom(), [term()]) ::
+          term() | {:error, {:lost_mid_call, term()}}
+  def attempt(node, module, fun, args) do
+    spawn_call(node, module, fun, args)
+  catch
+    :error, {:erpc, reason} -> {:error, {:lost_mid_call, reason}}
+    :error, {:exception, reason, _stack} -> {:error, {:lost_mid_call, {:raised, reason}}}
+    :exit, {:exception, reason} -> {:error, {:lost_mid_call, {:exited, reason}}}
+    :exit, {:signal, reason} -> {:error, {:lost_mid_call, {:signalled, reason}}}
+    :throw, reason -> {:error, {:lost_mid_call, {:thrown, reason}}}
+  end
+
   @spec do_call(node(), {module(), atom(), [term()]}, options(), :erpc.call_options()) :: term()
   defp do_call(node, {module, fun, args}, opts, erpc_opts) do
     options = opts |> Keyword.validate!([:timeout]) |> Enum.into(erpc_opts)

@@ -3,6 +3,8 @@ defmodule Hyper.Vm do
 
   use OpenTelemetryDecorator
 
+  require Logger
+
   @type t :: pid()
 
   @typedoc """
@@ -31,18 +33,32 @@ defmodule Hyper.Vm do
 
   """
   @spec fast_fork(t()) :: {:ok, t()} | {:error, term()}
-  @decorate with_span("Hyper.Vm.fast_fork")
   def fast_fork(vm) when is_pid(vm) do
-    case Hyper.id(vm) do
-      nil ->
-        {:error, :not_found}
+    with {:ok, {_child_id, child}} <- place_fast_fork(vm), do: {:ok, child}
+  end
 
-      vm_id ->
-        try do
-          Hyper.Rpc.spawn_call(node(vm), Hyper.Node, :fork_vm_local, [vm_id])
-        catch
-          :error, {:erpc, _} -> {:error, :node_unreachable}
-        end
+  @spec place_fast_fork(t()) :: {:ok, {Hyper.Vm.Id.t(), t()}} | {:error, term()}
+  @decorate with_span("Hyper.Vm.fast_fork")
+  defp place_fast_fork(vm) do
+    case Hyper.id(vm) do
+      nil -> {:error, :not_found}
+      vm_id -> fork_on_owner(node(vm), vm_id, Hyper.Vm.Id.generate())
+    end
+  end
+
+  @spec fork_on_owner(node(), Hyper.Vm.Id.t(), Hyper.Vm.Id.t()) ::
+          {:ok, {Hyper.Vm.Id.t(), t()}} | {:error, term()}
+  defp fork_on_owner(node, vm_id, child_id) do
+    case Hyper.Rpc.attempt(node, Hyper.Node, :fork_vm_local, [vm_id, child_id]) do
+      {:ok, child} ->
+        {:ok, {child_id, child}}
+
+      {:error, {:lost_mid_call, reason}} ->
+        Logger.error("fork: lost #{inspect(node)} while forking #{vm_id}: #{inspect(reason)}")
+        {:error, {:placement_unknown, child_id}}
+
+      {:error, _} = err ->
+        err
     end
   end
 
@@ -65,11 +81,17 @@ defmodule Hyper.Vm do
   errors) or a cluster-wide `:no_capacity` or `:exhausted`.
   """
   @spec fork(t()) :: {:ok, t()} | {:error, term()}
-  @decorate with_span("Hyper.Vm.fork", include: [:vm])
   def fork(vm) when is_pid(vm) do
-    case fast_fork(vm) do
-      {:ok, child} ->
-        {:ok, child}
+    with {:ok, {_child_id, child}} <- place_fork(vm), do: {:ok, child}
+  end
+
+  @doc false
+  @spec place_fork(t()) :: {:ok, {Hyper.Vm.Id.t(), t()}} | {:error, term()}
+  @decorate with_span("Hyper.Vm.fork", include: [:vm])
+  def place_fork(vm) when is_pid(vm) do
+    case place_fast_fork(vm) do
+      {:ok, placed} ->
+        {:ok, placed}
 
       {:error, reason} ->
         if capacity_error?(reason), do: slow_fork(vm), else: {:error, reason}
@@ -83,7 +105,7 @@ defmodule Hyper.Vm do
   @spec capacity_error?(term()) :: boolean()
   def capacity_error?(reason), do: reason in @capacity_errors
 
-  @spec slow_fork(t()) :: {:ok, t()} | {:error, term()}
+  @spec slow_fork(t()) :: {:ok, {Hyper.Vm.Id.t(), t()}} | {:error, term()}
   defp slow_fork(vm) do
     case Hyper.id(vm) do
       nil ->
@@ -100,7 +122,7 @@ defmodule Hyper.Vm do
                 guest_services: guest_services
               }} <-
                publish_on_owner(node(vm), vm_id) do
-          Hyper.create_vm(%Hyper.Vm.Spec{
+          Hyper.place_vm(%Hyper.Vm.Spec{
             img_id: img_id,
             type: type,
             arch: arch,
