@@ -252,7 +252,8 @@ defmodule Hyper do
   @doc """
   Fork the running VM `vm_id`: boot a child from a copy-on-write clone of its
   disk, colocated when the parent's node has room and re-placed cluster-wide
-  otherwise. Returns the child VM. See `Hyper.Vm.fork/1` for the semantics.
+  otherwise. Returns the child VM, or `{:error, {:placement_unknown, child_id}}`
+  when it may have booted regardless. See `Hyper.Vm.fork/1` for the semantics.
   """
   @spec fork_vm(Hyper.Vm.Id.t()) :: {:ok, Hyper.Vm.t()} | {:error, term()}
   def fork_vm(vm_id) when is_binary(vm_id) do

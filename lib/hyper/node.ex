@@ -232,11 +232,11 @@ defmodule Hyper.Node do
   end
 
   @doc """
-  Fork the running VM `parent_vm_id` **onto this node**: budget-admitted like any
-  placement (`try_run/3`), erroring with the node's admission verdict
-  (`:mem_exhausted`, `:cpu_saturated`, ...) instead of falling back elsewhere.
-  The guest is asked to `sync` first (best-effort); the snapshot is otherwise
-  crash-consistent, like a power cut.
+  Fork the running VM `parent_vm_id` **onto this node** as `child_vm_id`:
+  budget-admitted like any placement (`try_run/3`), erroring with the node's
+  admission verdict (`:mem_exhausted`, `:cpu_saturated`, ...) instead of falling
+  back elsewhere. The guest is asked to `sync` first (best-effort); the snapshot
+  is otherwise crash-consistent, like a power cut.
   """
   @spec fork_vm_local(Hyper.Vm.Id.t(), Hyper.Vm.Id.t()) :: {:ok, pid()} | {:error, term()}
   @decorate with_span("Hyper.Node.fork_vm_local", include: [:parent_vm_id, :child_vm_id])

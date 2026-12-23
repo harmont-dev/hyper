@@ -31,6 +31,9 @@ defmodule Hyper.Vm do
   the state of the VM, transferring it to another node, and then spawning the VM there, then you
   should see `Hyper.Vm.fork/1`.
 
+  If contact with the node is lost mid-fork, the child may still have booted.
+  `{:error, {:placement_unknown, child_id}}` gives the caller its id for
+  `Hyper.whereis/1` or `Hyper.stop_vm/1`. Retrying could start a second child.
   """
   @spec fast_fork(t()) :: {:ok, t()} | {:error, term()}
   def fast_fork(vm) when is_pid(vm) do
@@ -79,6 +82,9 @@ defmodule Hyper.Vm do
   nodes that already hold the image's layers. Never refuses for lack of *local*
   resources; can still error on faults (unknown VM, unreachable node, storage
   errors) or a cluster-wide `:no_capacity` or `:exhausted`.
+
+  Returns `{:error, {:placement_unknown, child_id}}` when the child may have
+  booted regardless, as in `fast_fork/1`.
   """
   @spec fork(t()) :: {:ok, t()} | {:error, term()}
   def fork(vm) when is_pid(vm) do

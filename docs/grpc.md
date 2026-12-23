@@ -90,6 +90,9 @@ If placement loses contact with the chosen node, `UNAVAILABLE` includes
 `GetVm` or `StopVm` once connectivity returns. Retrying `CreateVm` could start
 a second VM.
 
+`ForkVm` reports the child's ID the same way. If its `UNAVAILABLE` has no
+`vm_id`, no child was started.
+
 ```python
 created = await client.CreateVm(
     hyper_pb2.CreateVmRequest(
