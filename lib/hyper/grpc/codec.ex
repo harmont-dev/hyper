@@ -270,6 +270,9 @@ defmodule Hyper.Grpc.Codec do
   defp rpc_error(:machine_unreachable),
     do: GRPC.RPCError.exception(:unavailable, "VM's host node is unreachable")
 
+  defp rpc_error({:placement_unknown, vm_id}) when is_binary(vm_id),
+    do: GRPC.RPCError.exception(:unavailable, "placement uncertain for vm_id=#{vm_id}")
+
   defp rpc_error(:node_unreachable),
     do: GRPC.RPCError.exception(:unavailable, "VM's host node is unreachable")
 

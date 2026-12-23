@@ -24,9 +24,7 @@ defmodule Hyper.Img do
 
   @type id :: String.t()
 
-  # `Ecto.Multi` is an opaque struct; building it through the pipe trips
-  # dialyzer's opacity check (a known Ecto false positive), so silence it for the
-  # one function that assembles a Multi.
+  # Building an opaque Ecto.Multi through the pipe trips Dialyzer's opacity check.
   @dialyzer {:no_opaque, record: 3, record_derived: 3}
 
   @doc """
@@ -52,8 +50,8 @@ defmodule Hyper.Img do
     with :ok <- check_label(label),
          {:ok, %File.Stat{size: size}} <- File.stat(path),
          {:ok, id} <- content_id(path),
-         {:ok, final, origin} <- publish(path, id),
-         :ok <- record_or_rollback(id, label, size, final, origin) do
+         :ok <- publish(path, id),
+         :ok <- record(id, label, size) do
       {:ok, id}
     else
       {:error, _} = err ->
@@ -103,19 +101,12 @@ defmodule Hyper.Img do
   def create_derived(parent_img_id, delta_path, device_size, opts \\ []) do
     label = Keyword.get(opts, :label, Path.basename(delta_path))
 
-    with {:ok, parent_blob_ids} <- parent_chain(parent_img_id),
-         :ok <- holds_parent(parent_img_id, device_size),
+    with :ok <- holds_parent(parent_img_id, device_size),
          {:ok, %File.Stat{size: size}} <- File.stat(delta_path),
          {:ok, blob_id} <- content_id(delta_path),
-         {:ok, final, origin} <- publish(delta_path, blob_id),
+         :ok <- publish(delta_path, blob_id),
          img_id = derived_image_id(parent_img_id, blob_id, device_size),
-         :ok <-
-           record_derived_or_rollback(
-             {img_id, label, device_size},
-             {blob_id, size},
-             parent_blob_ids,
-             {final, origin}
-           ) do
+         :ok <- record_derived({img_id, label, device_size}, {blob_id, size}, parent_img_id) do
       {:ok, img_id}
     else
       {:error, _} = err ->
@@ -145,9 +136,8 @@ defmodule Hyper.Img do
     end
   end
 
-  # The row lock serialises this against `Lease.bump/3`: a new lease's foreign-key
-  # check waits on it, then finds the image gone. A lease taken first is seen by
-  # the check, which runs after the lock is held.
+  # A new lease's foreign-key check and a fork's parent lock both conflict
+  # with this lock. A lease taken first is visible to the check below.
   @spec forget(id()) :: {:ok, [String.t()]} | {:error, :in_use | :unknown_image}
   defp forget(img_id) do
     image = from(i in Image, where: i.id == ^img_id, lock: "FOR UPDATE", select: i.id)
@@ -221,38 +211,36 @@ defmodule Hyper.Img do
 
   @spec holds_parent(id(), Unit.Information.t()) ::
           :ok
-          | {:error, :unknown_image}
+          | {:error, {:unknown_parent_image, id()}}
           | {:error, {:smaller_than_parent, Unit.Information.t(), Unit.Information.t()}}
   defp holds_parent(parent_img_id, device_size) do
-    with {:ok, parent} <- Image.device_size(parent_img_id) do
-      if Unit.Information.as_bytes(device_size) >= Unit.Information.as_bytes(parent),
-        do: :ok,
-        else: {:error, {:smaller_than_parent, device_size, parent}}
+    case Image.device_size(parent_img_id) do
+      {:ok, parent} ->
+        if Unit.Information.as_bytes(device_size) >= Unit.Information.as_bytes(parent),
+          do: :ok,
+          else: {:error, {:smaller_than_parent, device_size, parent}}
+
+      {:error, :unknown_image} ->
+        {:error, {:unknown_parent_image, parent_img_id}}
     end
   end
 
-  @spec parent_chain(id()) :: {:ok, [String.t()]} | {:error, {:unknown_parent_image, id()}}
-  defp parent_chain(parent_img_id) do
-    case Image.resolve_chain(parent_img_id) do
+  # The parent's immutable layers keep every inherited blob referenced.
+  # Hold off forget/1 until the child's own references commit.
+  @spec locked_parent_chain(Ecto.Repo.t(), id()) ::
+          {:ok, [String.t()]} | {:error, {:unknown_parent_image, id()}}
+  defp locked_parent_chain(repo, parent_img_id) do
+    chain =
+      from i in Image,
+        join: l in assoc(i, :layers),
+        where: i.id == ^parent_img_id,
+        order_by: l.position,
+        select: l.blob_id,
+        lock: fragment("FOR KEY SHARE OF ?", i)
+
+    case repo.all(chain) do
       [] -> {:error, {:unknown_parent_image, parent_img_id}}
-      blobs -> {:ok, Enum.map(blobs, & &1.id)}
-    end
-  end
-
-  @spec record_derived_or_rollback(
-          {id(), String.t(), Unit.Information.t()},
-          {String.t(), non_neg_integer()},
-          [String.t()],
-          {Path.t(), :created | :reused}
-        ) :: :ok | {:error, term()}
-  defp record_derived_or_rollback(image, {blob_id, size}, parents, {final, origin}) do
-    case record_derived(image, {blob_id, size}, parents) do
-      :ok ->
-        :ok
-
-      {:error, _} = err ->
-        _ = if origin == :created, do: File.rm(final), else: :ok
-        err
+      ids -> {:ok, ids}
     end
   end
 
@@ -261,13 +249,12 @@ defmodule Hyper.Img do
   @spec record_derived(
           {id(), String.t(), Unit.Information.t()},
           {String.t(), non_neg_integer()},
-          [String.t()]
+          id()
         ) :: :ok | {:error, term()}
-  defp record_derived({img_id, label, device_size}, {blob_id, size}, parent_blob_ids) do
-    rows = derived_layer_rows(img_id, parent_blob_ids, blob_id)
-
+  defp record_derived({img_id, label, device_size}, {blob_id, size}, parent_img_id) do
     multi =
       Ecto.Multi.new()
+      |> Ecto.Multi.run(:parent, fn repo, _ -> locked_parent_chain(repo, parent_img_id) end)
       |> Ecto.Multi.insert(
         :blob,
         Blob.changeset(%Blob{}, %{id: blob_id, kind: :delta, size: size}),
@@ -285,9 +272,20 @@ defmodule Hyper.Img do
         on_conflict: :nothing,
         conflict_target: :id
       )
+      |> Ecto.Multi.merge(fn %{parent: ids} ->
+        insert_layers(derived_layer_rows(img_id, ids, blob_id))
+      end)
 
-    rows
-    |> Enum.reduce(multi, fn row, acc ->
+    case Repo.transaction(multi) do
+      {:ok, _} -> :ok
+      {:error, :parent, reason, _changes} -> {:error, reason}
+      {:error, step, reason, _changes} -> {:error, {:record_failed, step, reason}}
+    end
+  end
+
+  @spec insert_layers([map()]) :: Ecto.Multi.t()
+  defp insert_layers(rows) do
+    Enum.reduce(rows, Ecto.Multi.new(), fn row, acc ->
       Ecto.Multi.insert(
         acc,
         {:layer, row.position},
@@ -296,26 +294,6 @@ defmodule Hyper.Img do
         conflict_target: [:image_id, :position]
       )
     end)
-    |> Repo.transaction()
-    |> case do
-      {:ok, _} -> :ok
-      {:error, step, reason, _changes} -> {:error, {:record_failed, step, reason}}
-    end
-  end
-
-  # Record the image; if the DB write fails, roll back a file we just created (a
-  # reused file pre-existed and may back another image, so leave it).
-  @spec record_or_rollback(id(), String.t(), non_neg_integer(), Path.t(), :created | :reused) ::
-          :ok | {:error, term()}
-  defp record_or_rollback(id, label, size, final, origin) do
-    case record(id, label, size) do
-      :ok ->
-        :ok
-
-      {:error, _} = err ->
-        _ = if origin == :created, do: File.rm(final), else: :ok
-        err
-    end
   end
 
   # Streaming sha256 of `path`, lowercase hex -- the content address.
@@ -327,9 +305,9 @@ defmodule Hyper.Img do
     e -> {:error, {:hash_failed, Exception.message(e)}}
   end
 
-  # Move `src` into the store at its content-addressed path. If the destination
-  # already exists (identical bytes already published), drop `src` and reuse it.
-  @spec publish(Path.t(), id()) :: {:ok, Path.t(), :created | :reused} | {:error, term()}
+  # Once a name is visible another image may already rely on it, even if
+  # our own transaction fails. Only drop_blob/1 may unlink a published file.
+  @spec publish(Path.t(), id()) :: :ok | {:error, term()}
   @decorate with_span("Hyper.Img.publish", include: [:id])
   defp publish(src, id) do
     File.mkdir_p!(Hyper.Cfg.Dirs.layer_dir())
@@ -338,37 +316,30 @@ defmodule Hyper.Img do
     if File.exists?(final) do
       Logger.info("image #{id} already present in store; reusing")
       _ = File.rm(src)
-      {:ok, final, :reused}
+      :ok
     else
-      case place(src, final) do
-        {:ok, ^final} -> {:ok, final, :created}
-        {:error, _} = err -> err
+      case File.rename(src, final) do
+        :ok -> :ok
+        {:error, :exdev} -> copy_into_store(src, final)
+        {:error, reason} -> {:error, {:publish_failed, reason}}
       end
     end
   end
 
-  # An atomic rename when `src` is on the store's filesystem; a copy-then-drop
-  # across filesystems (rename can't cross a mount).
-  @spec place(Path.t(), Path.t()) :: {:ok, Path.t()} | {:error, term()}
-  defp place(src, final) do
-    case File.rename(src, final) do
-      :ok ->
-        {:ok, final}
-
-      {:error, :exdev} ->
-        case File.cp(src, final) do
-          :ok ->
-            _ = File.rm(src)
-            {:ok, final}
-
-          {:error, reason} ->
-            _ = File.rm(final)
-            {:error, {:publish_failed, reason}}
-        end
-
-      {:error, reason} ->
-        {:error, {:publish_failed, reason}}
-    end
+  # A cross-device copy must stay invisible until all its bytes have landed.
+  @spec copy_into_store(Path.t(), Path.t()) :: :ok | {:error, term()}
+  defp copy_into_store(src, final) do
+    Sys.Tmp.with_tmpfile(Path.dirname(final), ".incoming", fn tmp ->
+      with :ok <- File.cp(src, tmp),
+           :ok <- File.rename(tmp, final) do
+        _ = File.rm(src)
+        :ok
+      else
+        {:error, reason} -> {:error, {:publish_failed, reason}}
+      end
+    end)
+  rescue
+    e in File.Error -> {:error, {:publish_failed, e.reason}}
   end
 
   @spec final_path(id()) :: Path.t()

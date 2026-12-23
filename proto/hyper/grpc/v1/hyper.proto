@@ -30,8 +30,11 @@ service Hyper {
   //                       unrecognised value.
   //   NOT_FOUND         -- no image with this `img_id` exists.
   //   RESOURCE_EXHAUSTED -- no node in the cluster has spare capacity.
-  //   UNAVAILABLE       -- the VM was placed but its host became unreachable
-  //                       before its id could be confirmed.
+  //   UNAVAILABLE       -- contact with the chosen node was lost, so the VM may
+  //                       or may not be running. The message carries its id as
+  //                       `vm_id=<id>`; look it up with GetVm or stop it with
+  //                       StopVm before retrying, which could start a second
+  //                       VM.
   rpc CreateVm(CreateVmRequest) returns (CreateVmResponse);
 
   // Fork a running microVM: snapshot its disk and boot a colocated child from
@@ -43,7 +46,11 @@ service Hyper {
   // Errors:
   //   NOT_FOUND          -- no VM with this `vm_id` is running in the cluster.
   //   RESOURCE_EXHAUSTED -- no node in the cluster can admit the child.
-  //   UNAVAILABLE        -- the parent's host node became unreachable.
+  //   UNAVAILABLE        -- a node became unreachable. If the child may be
+  //                        running, the message carries its id as `vm_id=<id>`;
+  //                        look it up with GetVm or stop it with StopVm before
+  //                        retrying, which could start a second child. Without
+  //                        an id, no child was started.
   rpc ForkVm(ForkVmRequest) returns (ForkVmResponse);
 
   // Stop and tear down a running microVM. Idempotent in effect: tearing down a

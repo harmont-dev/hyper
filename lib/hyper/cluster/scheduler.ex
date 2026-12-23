@@ -91,16 +91,12 @@ defmodule Hyper.Cluster.Scheduler do
           {:ok, pid()} | {:error, term()}
   defp try_on(target, spec, start_fun, stop_fun) do
     if target == node() or target in Node.list() do
-      Hyper.Rpc.call(target, Hyper.Node, :try_run, [spec, start_fun, stop_fun])
+      # A disconnect must not kill a boot between claiming resources and
+      # binding them to the VM.
+      Hyper.Rpc.attempt(target, Hyper.Node, :try_run, [spec, start_fun, stop_fun])
     else
       {:error, :node_unreachable}
     end
-  catch
-    :error, {:erpc, reason} -> {:error, {:lost_mid_call, reason}}
-    :error, {:exception, reason, _stack} -> {:error, {:lost_mid_call, {:raised, reason}}}
-    :exit, {:exception, reason} -> {:error, {:lost_mid_call, {:exited, reason}}}
-    :exit, {:signal, reason} -> {:error, {:lost_mid_call, {:signalled, reason}}}
-    :throw, reason -> {:error, {:lost_mid_call, {:thrown, reason}}}
   end
 
   @doc "Bytes of `layers` already mounted on `state`'s node."

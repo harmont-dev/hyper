@@ -234,18 +234,17 @@ defmodule Hyper.Node do
   end
 
   @doc """
-  Fork the running VM `parent_vm_id` **onto this node**: budget-admitted like any
-  placement (`try_run/3`), erroring with the node's admission verdict
-  (`:mem_exhausted`, `:cpu_saturated`, ...) instead of falling back elsewhere.
-  The guest is asked to `sync` first (best-effort); the snapshot is otherwise
-  crash-consistent, like a power cut.
+  Fork the running VM `parent_vm_id` **onto this node** as `child_vm_id`:
+  budget-admitted like any placement (`try_run/3`), erroring with the node's
+  admission verdict (`:mem_exhausted`, `:cpu_saturated`, ...) instead of falling
+  back elsewhere. The guest is asked to `sync` first (best-effort); the snapshot
+  is otherwise crash-consistent, like a power cut.
   """
-  @spec fork_vm_local(Hyper.Vm.Id.t()) :: {:ok, pid()} | {:error, term()}
-  @decorate with_span("Hyper.Node.fork_vm_local", include: [:parent_vm_id])
-  def fork_vm_local(parent_vm_id) do
+  @spec fork_vm_local(Hyper.Vm.Id.t(), Hyper.Vm.Id.t()) :: {:ok, pid()} | {:error, term()}
+  @decorate with_span("Hyper.Node.fork_vm_local", include: [:parent_vm_id, :child_vm_id])
+  def fork_vm_local(parent_vm_id, child_vm_id) do
     with {:ok, parent} <- describe_vm(parent_vm_id) do
       _ = quiesce(parent_vm_id)
-      child_vm_id = Hyper.Vm.Id.generate()
       spec = Hyper.Vm.Instance.spec(parent.type)
 
       try_run(spec, fn -> start_forked_vm(child_vm_id, parent) end, &stop_image_vm/1)

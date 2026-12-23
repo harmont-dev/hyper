@@ -47,13 +47,18 @@ mix ecto.migrate
 mix test
 ```
 
-To run a local cluster, start nodes with matching `--cookie` and the names
-configured in `config/config.exs`:
+For a single development node, omit `--name` unless you need distribution.
+For a loopback-only shell, start epmd with the same address restriction.
+Erlang reads the cookie from the account's private `~/.erlang.cookie` file
+and creates one on first use.
 
 ```sh
-iex --name a@127.0.0.1 --cookie hyper -S mix
-iex --name b@127.0.0.1 --cookie hyper -S mix
+ERL_EPMD_ADDRESS=127.0.0.1 iex --name a@127.0.0.1 \
+  --erl '-kernel inet_dist_use_interface {127,0,0,1}' -S mix
 ```
+
+An existing epmd keeps its original bindings. Run only one Hyper runner per
+host. For a cluster, follow [Erlang distribution](docs/cookbook/install.md#erlang-distribution).
 
 ## The quality gate
 

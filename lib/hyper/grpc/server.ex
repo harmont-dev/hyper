@@ -51,28 +51,25 @@ defmodule Hyper.Grpc.Server do
   @decorate with_span("Hyper.Grpc.Server.create_vm")
   def create_vm(%CreateVmRequest{} = req, _stream) do
     with {:ok, spec} <- Codec.from_grpc(req),
-         {:ok, pid} <- Hyper.create_vm(spec),
-         vm_id when is_binary(vm_id) <- Hyper.id(pid),
-         {:ok, ipv6} <- Hyper.address(pid) do
+         {:ok, {vm_id, pid}} <- Hyper.place_vm(spec),
+         {:ok, ipv6} <- placed_address(vm_id, pid) do
       Codec.to_grpc({:created, vm_id, node(pid), ipv6})
     else
-      # Hyper.id/1 could not resolve the id: the VM was placed but its host
-      # became unreachable. Surface that rather than returning an empty vm_id.
-      nil -> raise Codec.to_grpc({:error, :machine_unreachable})
       {:error, reason} -> raise Codec.to_grpc({:error, reason})
     end
+  end
+
+  @spec placed_address(Hyper.Vm.Id.t(), Hyper.Vm.t()) ::
+          {:ok, :inet.ip6_address()} | {:error, {:placement_unknown, Hyper.Vm.Id.t()}}
+  defp placed_address(vm_id, pid) do
+    with {:error, _} <- Hyper.address(pid), do: {:error, {:placement_unknown, vm_id}}
   end
 
   @spec fork_vm(ForkVmRequest.t(), stream()) :: ForkVmResponse.t()
   @decorate with_span("Hyper.Grpc.Server.fork_vm", include: [:vm_id])
   def fork_vm(%ForkVmRequest{vm_id: vm_id}, _stream) do
-    with {:ok, child} <- Hyper.fork_vm(vm_id),
-         child_id when is_binary(child_id) <- Hyper.id(child) do
-      Codec.to_grpc({:forked, child_id, node(child)})
-    else
-      # The child was placed but its host became unreachable before its id
-      # could be confirmed — same shape as create_vm/2.
-      nil -> raise Codec.to_grpc({:error, :machine_unreachable})
+    case Hyper.place_fork(vm_id) do
+      {:ok, {child_id, child}} -> Codec.to_grpc({:forked, child_id, node(child)})
       {:error, reason} -> raise Codec.to_grpc({:error, reason})
     end
   end

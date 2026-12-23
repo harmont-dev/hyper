@@ -45,6 +45,33 @@ defmodule Hyper.Cluster.SchedulerTest do
     end
   end
 
+  test "local placement can finish after the request process dies" do
+    test = self()
+
+    start = fn ->
+      send(test, {:booting, self()})
+
+      receive do
+        :finish -> send(test, :finished)
+      after
+        2_000 -> :timeout
+      end
+
+      {:error, :refused}
+    end
+
+    with_advertised([node()], fn layers ->
+      {caller, ref} =
+        spawn_monitor(fn -> Scheduler.run(spec(), layers, start, fn _pid -> :ok end) end)
+
+      assert_receive {:booting, worker}, 1_000
+      Process.exit(caller, :kill)
+      assert_receive {:DOWN, ^ref, :process, ^caller, :killed}
+      send(worker, :finish)
+      assert_receive :finished, 1_000
+    end)
+  end
+
   defp with_advertised(ranked, fun) do
     layers =
       ranked |> Enum.with_index() |> Enum.map(fn {_, i} -> {"layer-#{i}", rank_bytes(i)} end)

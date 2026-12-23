@@ -1,36 +1,51 @@
 defmodule Hyper.Rpc do
-  @moduledoc """
-  `:erpc` calls that stay in the caller's trace.
+  @moduledoc "Remote calls across the Hyper cluster."
 
-  `:erpc.call/5` runs the function on another node in a fresh process, which
-  starts with an empty OpenTelemetry context, so anything it traces opens a new
-  trace instead of continuing the caller's. `call/5` carries the caller's trace
-  context across as W3C trace-context headers, and `run/4` adopts it on the
-  target before applying the function.
-
-  `run/4` is the entry point for callers outside Hyper that reach it over
-  `:erpc`: they pass `:otel_propagator_text_map.inject([])` as the carrier and
-  call `run/4` in place of the function itself. A carrier with no trace context
-  in it changes nothing: the function traces as it would have on its own.
-  """
-
-  @typedoc "W3C trace-context headers, as `:otel_propagator_text_map.inject/1` writes them."
   @type carrier :: [{String.t(), String.t()}]
 
+  @type options :: [timeout: :erpc.timeout_time()]
+
   @doc """
-  `:erpc.call(node, module, fun, args, timeout)`, run in the caller's trace.
-  Returns and raises exactly as `:erpc.call/5` does.
+  Runs `module.fun(args)` on `node`. Gracefully handles OTEL.
+
+  A local call may run in the caller's process. The `:timeout` defaults to
+  `:infinity`.
   """
-  @spec call(node(), module(), atom(), [term()], timeout()) :: term()
-  def call(node, module, fun, args, timeout \\ :infinity) do
-    carrier = :otel_propagator_text_map.inject([])
-    :erpc.call(node, __MODULE__, :run, [carrier, module, fun, args], timeout)
+  @spec call(node(), module(), atom(), [term()], options()) :: term()
+  def call(node, module, fun, args, opts \\ []) do
+    do_call(node, {module, fun, args}, opts, %{})
   end
 
   @doc """
-  Apply `module.fun(args)` in the trace `carrier` names, so its spans are
-  children of the span that injected it.
+  Runs the function in a fresh process on `node` and waits for the result.
+
+  Same options as `call/5`.
   """
+  @spec spawn_call(node(), module(), atom(), [term()], options()) :: term()
+  def spawn_call(node, module, fun, args, opts \\ []) do
+    do_call(node, {module, fun, args}, opts, %{always_spawn: true})
+  end
+
+  @spec attempt(node(), module(), atom(), [term()]) ::
+          term() | {:error, {:lost_mid_call, term()}}
+  def attempt(node, module, fun, args) do
+    spawn_call(node, module, fun, args)
+  catch
+    :error, {:erpc, reason} -> {:error, {:lost_mid_call, reason}}
+    :error, {:exception, reason, _stack} -> {:error, {:lost_mid_call, {:raised, reason}}}
+    :exit, {:exception, reason} -> {:error, {:lost_mid_call, {:exited, reason}}}
+    :exit, {:signal, reason} -> {:error, {:lost_mid_call, {:signalled, reason}}}
+    :throw, reason -> {:error, {:lost_mid_call, {:thrown, reason}}}
+  end
+
+  @spec do_call(node(), {module(), atom(), [term()]}, options(), :erpc.call_options()) :: term()
+  defp do_call(node, {module, fun, args}, opts, erpc_opts) do
+    options = opts |> Keyword.validate!([:timeout]) |> Enum.into(erpc_opts)
+    carrier = :otel_propagator_text_map.inject([])
+    :erpc.call(node, __MODULE__, :run, [carrier, module, fun, args], options)
+  end
+
+  @doc false
   @spec run(carrier(), module(), atom(), [term()]) :: term()
   def run(carrier, module, fun, args) do
     token = :otel_propagator_text_map.extract(carrier)
