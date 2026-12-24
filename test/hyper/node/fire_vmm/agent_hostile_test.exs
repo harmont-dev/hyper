@@ -2,6 +2,8 @@ defmodule Hyper.Node.FireVMM.AgentHostileTest do
   use ExUnit.Case, async: false
 
   alias Hyper.Agent.V1.ExecResponse
+  alias Hyper.Cluster.Routing
+  alias Hyper.Node.FireVMM
   alias Hyper.Node.FireVMM.Agent
   alias Hyper.Node.FireVMM.Agent.Relay
   alias Unit.Information
@@ -107,6 +109,69 @@ defmodule Hyper.Node.FireVMM.AgentHostileTest do
 
   test "a reply larger than the relay cap ends the call as an error instead of being buffered" do
     id = "vhostileflood"
+    _ = start_flood(id)
+    before = connections()
+
+    {elapsed_us, result} =
+      :timer.tc(fn -> Agent.exec(id, ["/bin/cat"], timeout: @flood_deadline_ms) end)
+
+    assert {:error, reason} = result
+    assert reason != :timeout
+    assert elapsed_us < @flood_deadline_ms * 1_000, "flood took #{elapsed_us}us"
+    assert closed_back_to?(before), "flood left its connection open"
+  end
+
+  @tag :capture_log
+  test "a guest that floods the sync before a fork gets only a sliver of it into the node" do
+    start_supervised!(Routing)
+
+    rows = [
+      {"vforkfast", &Hyper.Node.fork_vm_local(&1, "vchild")},
+      {"vforkslow", &Hyper.Node.publish_fork_image/1}
+    ]
+
+    for {id, fork} <- rows do
+      received = start_flood(id)
+      start_parent(id)
+
+      {_, ref} = spawn_monitor(fn -> fork.(id) end)
+      assert_receive {:DOWN, ^ref, :process, _, _}, @flood_deadline_ms
+
+      bytes = :counters.get(received, 1)
+      assert bytes > 0, "#{id} never synced its parent"
+      assert bytes < Information.as_bytes(Information.kib(128)), "#{id} let in #{bytes} bytes"
+    end
+  end
+
+  defp start_parent(id) do
+    start_supervised!(
+      {Task,
+       fn ->
+         :ok = Routing.register_self({id, :state})
+
+         receive do
+           {:"$gen_call", from, :describe} ->
+             :gen.reply(from, %FireVMM.Opts{vm_id: id, img_id: "img", type: :micro})
+         end
+       end},
+      id: id
+    )
+
+    assert registered?({id, :state})
+  end
+
+  defp registered?(key, tries \\ 100)
+  defp registered?(_key, 0), do: false
+
+  defp registered?(key, tries) do
+    Horde.Registry.lookup(Routing.name(), key) != [] or
+      (
+        Process.sleep(10)
+        registered?(key, tries - 1)
+      )
+  end
+
+  defp start_flood(id) do
     guest_path = Path.join(Hyper.Cfg.Dirs.socket_dir(), "guest-#{id}.sock")
     vsock_path = Path.join(Hyper.Cfg.Dirs.socket_dir(), "vsock-#{id}.sock")
     dispatch = :cowboy_router.compile([{:_, [{:_, Guest, :flood}]}])
@@ -123,37 +188,32 @@ defmodule Hyper.Node.FireVMM.AgentHostileTest do
     {:ok, fc} = :socket.open(:local, :stream)
     :ok = :socket.bind(fc, %{family: :local, path: vsock_path})
     :ok = :socket.listen(fc, 1)
-    _ = spawn_link(fn -> fake_firecracker(fc, guest_path) end)
+    received = :counters.new(1, [])
+    _ = spawn_link(fn -> fake_firecracker(fc, guest_path, received) end)
 
     start_supervised!(
-      {Relay, %{vm_id: id, vsock_uds: vsock_path, listen_path: Agent.relay_socket_path(id)}}
+      {Relay, %{vm_id: id, vsock_uds: vsock_path, listen_path: Agent.relay_socket_path(id)}},
+      id: {Relay, id}
     )
 
-    before = connections()
-
-    {elapsed_us, result} =
-      :timer.tc(fn -> Agent.exec(id, ["/bin/cat"], timeout: @flood_deadline_ms) end)
-
-    assert {:error, reason} = result
-    assert reason != :timeout
-    assert elapsed_us < @flood_deadline_ms * 1_000, "flood took #{elapsed_us}us"
-    assert closed_back_to?(before), "flood left its connection open"
+    received
   end
 
-  defp fake_firecracker(listen, guest_path) do
+  defp fake_firecracker(listen, guest_path, received) do
     {:ok, vsock} = :socket.accept(listen)
     {:ok, "CONNECT " <> _} = :socket.recv(vsock)
     :ok = :socket.send(vsock, "OK 5\n")
     {:ok, guest} = :socket.open(:local, :stream)
     :ok = :socket.connect(guest, %{family: :local, path: guest_path})
-    _ = spawn(fn -> pipe(guest, vsock) end)
-    pipe(vsock, guest)
+    _ = spawn(fn -> pipe(guest, vsock, received) end)
+    pipe(vsock, guest, :counters.new(1, []))
   end
 
-  defp pipe(from, to) do
+  defp pipe(from, to, sent) do
     with {:ok, data} <- :socket.recv(from),
          :ok <- :socket.send(to, data) do
-      pipe(from, to)
+      :counters.add(sent, 1, byte_size(data))
+      pipe(from, to, sent)
     end
   end
 
