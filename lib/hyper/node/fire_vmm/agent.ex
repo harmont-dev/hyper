@@ -11,6 +11,7 @@ defmodule Hyper.Node.FireVMM.Agent do
 
   alias Hyper.Agent.V1.{ExecRequest, ExecResponse, GuestAgent}
   alias OpenTelemetry.Tracer
+  alias Unit.Information
 
   # GRPC.Status codes stored as module attributes so they can be used in
   # guard-equivalent pattern matches without calling functions at match time.
@@ -23,6 +24,8 @@ defmodule Hyper.Node.FireVMM.Agent do
   @wire_units [{"m", 1}, {"S", 1_000}, {"M", 60_000}, {"H", 3_600_000}]
 
   @default_timeout 30_000
+  @default_max_reply Information.mib(16)
+  @reply_overrun Information.kib(64)
 
   @type result ::
           {:ok, %{stdout: binary(), stderr: binary(), exit_code: integer()}} | {:error, term()}
@@ -65,6 +68,7 @@ defmodule Hyper.Node.FireVMM.Agent do
   def exec(vm_id, argv, opts \\ []) do
     timeout = Keyword.get(opts, :timeout, @default_timeout)
     deadline = System.monotonic_time(:millisecond) + timeout
+    max_reply = opts |> Keyword.get(:max_reply, @default_max_reply) |> Information.as_bytes()
 
     req = %ExecRequest{
       argv: argv,
@@ -82,12 +86,15 @@ defmodule Hyper.Node.FireVMM.Agent do
       :gun.open_unix(path, %{
         protocols: [:http2],
         retry: 0,
-        http2_opts: %{closing_timeout: 1}
+        http2_opts: %{
+          closing_timeout: 1,
+          initial_stream_window_size: max_reply + Information.as_bytes(@reply_overrun)
+        }
       })
 
     result =
       try do
-        call(conn, req, timeout, deadline)
+        call(conn, req, timeout, deadline, max_reply)
       after
         _ = :gun.close(conn)
         :gun.flush(conn)
@@ -104,14 +111,14 @@ defmodule Hyper.Node.FireVMM.Agent do
   defp outcome({:error, {reason, _detail}}) when is_atom(reason), do: reason
   defp outcome({:error, %GRPC.RPCError{}}), do: :grpc_error
 
-  @spec call(pid(), ExecRequest.t(), non_neg_integer(), integer()) :: result()
-  defp call(conn, req, timeout, deadline) do
+  @spec call(pid(), ExecRequest.t(), non_neg_integer(), integer(), non_neg_integer()) :: result()
+  defp call(conn, req, timeout, deadline, max_reply) do
     case :gun.await_up(conn, remaining(deadline)) do
       {:ok, :http2} ->
         msg = ExecRequest.encode(req)
         body = <<0, byte_size(msg)::32, msg::binary>>
-        ref = :gun.post(conn, @exec_path, headers(timeout), body)
-        await_response(conn, ref, deadline)
+        ref = :gun.post(conn, @exec_path, headers(timeout), body, %{flow: 1})
+        await_response(conn, ref, deadline, max_reply)
 
       {:error, :timeout} ->
         {:error, :timeout}
@@ -140,14 +147,14 @@ defmodule Hyper.Node.FireVMM.Agent do
     end)
   end
 
-  @spec await_response(pid(), reference(), integer()) :: result()
-  defp await_response(conn, ref, deadline) do
+  @spec await_response(pid(), reference(), integer(), non_neg_integer()) :: result()
+  defp await_response(conn, ref, deadline, max_reply) do
     case :gun.await(conn, ref, remaining(deadline)) do
       {:response, fin, 200, headers} ->
         cond do
           not grpc?(headers) -> {:error, {:bad_agent_reply, {:content_type, ctype(headers)}}}
           fin == :fin -> reply(headers, "")
-          true -> await_body(conn, ref, deadline, [])
+          true -> await_body(conn, ref, deadline, max_reply, [])
         end
 
       {:response, _fin, status, _headers} ->
@@ -160,18 +167,30 @@ defmodule Hyper.Node.FireVMM.Agent do
         {:error, :agent_unavailable}
 
       _ ->
-        await_response(conn, ref, deadline)
+        await_response(conn, ref, deadline, max_reply)
     end
   end
 
-  @spec await_body(pid(), reference(), integer(), iodata()) :: result()
-  defp await_body(conn, ref, deadline, acc) do
+  @spec await_body(pid(), reference(), integer(), non_neg_integer(), iodata()) :: result()
+  defp await_body(conn, ref, deadline, left, acc) do
     case :gun.await(conn, ref, remaining(deadline)) do
-      {:data, :nofin, data} -> await_body(conn, ref, deadline, [acc, data])
-      {:data, :fin, _data} -> {:error, {:bad_agent_reply, :no_trailers}}
-      {:trailers, trailers} -> reply(trailers, IO.iodata_to_binary(acc))
-      {:error, _} = err -> err
-      _ -> await_body(conn, ref, deadline, acc)
+      {:data, _fin, data} when byte_size(data) > left ->
+        {:error, {:bad_agent_reply, :too_large}}
+
+      {:data, :nofin, data} ->
+        await_body(conn, ref, deadline, left - byte_size(data), [acc, data])
+
+      {:data, :fin, _data} ->
+        {:error, {:bad_agent_reply, :no_trailers}}
+
+      {:trailers, trailers} ->
+        reply(trailers, IO.iodata_to_binary(acc))
+
+      {:error, _} = err ->
+        err
+
+      _ ->
+        await_body(conn, ref, deadline, left, acc)
     end
   end
 

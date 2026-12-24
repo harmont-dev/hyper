@@ -20,6 +20,9 @@ exclude_re = [
     "hyperrs-linux/src/net/route\\.rs:.*Route::rtnl_message",
     "hyperrs-linux/src/net/nft/mod\\.rs:.*Nft::",
     "hyperrs-linux/src/sysctl\\.rs:.*(Setting::(read|write)|Ipv4::current_ip_forward|Ipv6Conf::current_forwarding)",
+    # A config file must be root-owned to load; killed by
+    # host_init_reports_the_work_dir_the_helper_trusts_as_root in the privileged E2E job.
+    "suidhelper/src/config/mod\\.rs:.*Config::get ",
     # Host and VM network setup and socket pins need root; killed by the suidhelper
     # _as_root tests (net::vm, e2e_firewall, e2e_chroot_jail) in the privileged E2E job.
     "suidhelper/src/net/host\\.rs:.*HostNet<'_>::init",
