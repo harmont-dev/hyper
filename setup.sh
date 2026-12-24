@@ -128,8 +128,8 @@ sudo mkdir -p /opt/firecracker
 # hits permission denied on the second pass.
 sudo chown -R "$(id -u):$(id -g)" /opt/firecracker
 mix firecracker.install
-sudo chown root:root /opt/firecracker/firecracker /opt/firecracker/jailer
-sudo chmod 0755 /opt/firecracker/firecracker /opt/firecracker/jailer
+sudo chown root:root /opt/firecracker /opt/firecracker/firecracker /opt/firecracker/jailer
+sudo chmod 0755 /opt/firecracker /opt/firecracker/firecracker /opt/firecracker/jailer
 
 info "setuid helper"
 mix suidhelper.install --group "$(id -gn)"
