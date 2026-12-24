@@ -14,7 +14,6 @@ defmodule Hyper.Node.Img do
   """
   use Supervisor
 
-  alias Hyper.Img.Db
   alias Hyper.Node.Img.Mutable
   alias Hyper.Node.Img.Server
   alias Hyper.Node.Img.ThinPool
@@ -95,54 +94,5 @@ defmodule Hyper.Node.Img do
   @spec active() :: [Hyper.Img.id()]
   def active do
     Registry.select(@registry, [{{:"$1", :_, :_}, [], [:"$1"]}])
-  end
-
-  @doc """
-  Serve `img` to `vm_id` for the duration of `callable`, holding a DB lease on the
-  image (and transitively its whole blob chain) the whole time.
-  """
-  @spec with_image(Hyper.Img.id(), Hyper.Vm.Id.t(), (-> result)) :: result | {:error, term()}
-        when result: var
-  def with_image(img, vm_id, callable) do
-    with_image_lease(img, vm_id, callable)
-  end
-
-  # Take a lease on `img` for this node/`vm_id`, run `callable`, then release it -
-  # even if `callable` raises. A background task re-bumps the lease for the whole
-  # run, so a long-lived VM never lets its claim lapse. If the lease cannot be
-  # taken, returns the error and never runs `callable`.
-  @spec with_image_lease(Hyper.Img.id(), Hyper.Vm.Id.t(), (-> result)) ::
-          result | {:error, term()}
-        when result: var
-  defp with_image_lease(img, vm_id, callable) do
-    ttl = Db.Lease.default_ttl()
-
-    with {:ok, _lease} <- Db.Lease.bump(img, vm_id, ttl) do
-      task = Task.async(fn -> heartbeat(img, vm_id, ttl) end)
-
-      try do
-        callable.()
-      after
-        _ = Task.shutdown(task, :brutal_kill)
-        :ok = Db.Lease.release(vm_id)
-      end
-    end
-  end
-
-  # Re-bump the lease forever at 1/3 of the TTL, until killed. Runs in a task for the
-  # lifetime of `callable`; transient bump failures are swallowed so a DB hiccup
-  # can't tear down the VM - the next tick retries.
-  @spec heartbeat(Hyper.Img.id(), Hyper.Vm.Id.t(), Unit.Time.t()) :: no_return()
-  defp heartbeat(img, vm_id, ttl) do
-    Process.sleep(div(Unit.Time.as_ms(ttl), 3))
-
-    _ =
-      try do
-        Db.Lease.bump(img, vm_id, ttl)
-      rescue
-        _ -> :ok
-      end
-
-    heartbeat(img, vm_id, ttl)
   end
 end
