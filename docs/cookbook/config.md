@@ -117,7 +117,7 @@ uid_gid_range = [900000, 999999]
 | `resolver`    | -            | `.resolver`    | `"1.1.1.1"` | The IPv4 DNS resolver guests reach through their gateway, `172.16.0.1`. |
 | `blocked`     | -            | `.blocked`     | [`[net] blocked` ranges](networking.md#host) | Blocks VM access to these CIDRs. Replaces the default list. Make sure `ipv6_prefix` and `resolver` do not overlap these ranges. |
 
-A node refuses to start without this table: VM networking is not optional.
+A node refuses to start without this table.
 
 <!-- tabs open -->
 ### `config.toml`
