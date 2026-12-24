@@ -9,7 +9,7 @@ defmodule Hyper.MixProject do
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
       name: "Hyper",
-      source_url: "https://github.com/harmont-dev/hyper",
+      source_url: "https://github.com/hypervm-sh/hyper",
       # Generate the (gitignored) Firecracker bindings before the Elixir compiler.
       # A Mix compiler (not a `compile` alias) is used because Mix honors a
       # dependency's `:compilers` but NOT its aliases or `config/` -- so this is
@@ -275,7 +275,7 @@ defmodule Hyper.MixProject do
         ~r{^lib/hyper/agent/v1/},
         ~r{^lib/hyper/suid_helper/expected\.ex$}
       ],
-      links: %{"GitHub" => "https://github.com/harmont-dev/hyper"}
+      links: %{"GitHub" => "https://github.com/hypervm-sh/hyper"}
     ]
   end
 

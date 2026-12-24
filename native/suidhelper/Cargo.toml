@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Tiny setuid-root helper that runs a whitelisted set of device commands for the unprivileged Hyper node."
 license = "MIT"
-repository = "https://github.com/harmont-dev/hyper"
+repository = "https://github.com/hypervm-sh/hyper"
 
 [features]
 # TEST ONLY. Compiles the insecure_mode insecure arms. Never enable for a real

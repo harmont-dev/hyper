@@ -351,7 +351,7 @@ end
 ```
 
 Then `mix deps.get && mix compile`. Alternatively, work from a source
-checkout of the [repository](https://github.com/harmont-dev/hyper) – every
+checkout of the [repository](https://github.com/hypervm-sh/hyper) – every
 step below is identical.
 
 ### Firecracker

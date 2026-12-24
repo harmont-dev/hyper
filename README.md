@@ -6,10 +6,10 @@
   <a href="https://hex.pm/packages/hypervm"><img src="https://img.shields.io/hexpm/v/hypervm.svg" alt="Hex.pm version" /></a>
   <a href="https://hexdocs.pm/hypervm/"><img src="https://img.shields.io/badge/docs-hexdocs-purple.svg" alt="Hexdocs" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/hexpm/l/hypervm.svg" alt="License: MIT" /></a>
-  <a href="https://github.com/harmont-dev/hyper/commits/main"><img src="https://img.shields.io/github/last-commit/harmont-dev/hyper.svg" alt="Last commit" /></a>
-  <a href="https://codecov.io/gh/harmont-dev/hyper"><img src="https://codecov.io/gh/harmont-dev/hyper/branch/main/graph/badge.svg" alt="Coverage" /></a>
+  <a href="https://github.com/hypervm-sh/hyper/commits/main"><img src="https://img.shields.io/github/last-commit/hypervm-sh/hyper.svg" alt="Last commit" /></a>
+  <a href="https://codecov.io/gh/hypervm-sh/hyper"><img src="https://codecov.io/gh/hypervm-sh/hyper/branch/main/graph/badge.svg" alt="Coverage" /></a>
   <a href="https://discord.gg/hm-dev"><img src="https://img.shields.io/discord/1503184719578136576?logo=discord&label=discord" alt="Discord" /></a>
-  <a href="https://deepwiki.com/harmont-dev/hyper"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki" /></a>
+  <a href="https://deepwiki.com/hypervm-sh/hyper"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki" /></a>
   <img src="https://img.shields.io/badge/elixir-~%3E%201.20-4B275F.svg" alt="Elixir ~> 1.20" />
 </p>
 
@@ -30,7 +30,7 @@ On an Ubuntu/Debian machine with KVM (bare metal, or a cloud instance with
 nested virtualization):
 
 ```sh
-git clone https://github.com/harmont-dev/hyper && cd hyper
+git clone https://github.com/hypervm-sh/hyper && cd hyper
 
 # NOTE -  Run as your normal user; do not use sudo ./setup.sh.
 ./setup.sh    # one-time host provisioning (asks for sudo)
@@ -92,7 +92,7 @@ integrating Hyper.
 
 Full docs on getting started, as well as useful diagrams are available on
 [Hexdocs](https://hexdocs.pm/hypervm/). There exists a
-[Deepwiki](https://deepwiki.com/harmont-dev/hyper) **but this is AI-generated
+[Deepwiki](https://deepwiki.com/hypervm-sh/hyper) **but this is AI-generated
 and is not the source of truth.** Use the Deepwiki to fill in the blanks where
 the Hexdocs are lacking. **We actively urge you to open issues/PRs for missing
 Hexdocs documentation.**
