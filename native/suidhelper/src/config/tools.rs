@@ -16,11 +16,7 @@ pub enum BinError {
     Bin(#[from] binary::RootSafeBinError),
 }
 
-/// Paths to the helper's external binaries in `[tools]`.
-///
-/// `dmsetup`, `thin_dump` and `nft` have built-in defaults. Launching a VM
-/// requires explicit paths for `firecracker` and `jailer`. The helper checks
-/// path syntax when loading the config and validates each binary on access.
+/// The `[tools]` table.
 #[derive(Debug, Clone, Deserialize, SmartDefault)]
 #[serde(default)]
 pub struct Tools {
@@ -35,25 +31,22 @@ pub struct Tools {
 }
 
 impl Config {
-    /// The validated `dmsetup` binary the helper will run.
+    /// The validated `dmsetup` binary.
     pub fn dmsetup(&self) -> Result<RootSafeBin<"dmsetup">, binary::RootSafeBinError> {
         RootSafeBin::open(&self.tools.dmsetup)
     }
 
-    /// The validated `thin_dump` binary (thin-provisioning-tools) the helper
-    /// will run.
+    /// The validated `thin_dump` binary (thin-provisioning-tools).
     pub fn thin_dump(&self) -> Result<RootSafeBin<"thin_dump">, binary::RootSafeBinError> {
         RootSafeBin::open(&self.tools.thin_dump)
     }
 
-    /// The validated `nft` binary (nftables) the helper will run.
+    /// The validated `nft` binary (nftables).
     pub fn nft(&self) -> Result<RootSafeBin<"nft">, binary::RootSafeBinError> {
         RootSafeBin::open(&self.tools.nft)
     }
 
-    /// The Firecracker VMM binary, validated as root-owned and correctly named.
-    /// Errors [`BinError::Unconfigured`] when absent from config — an operator
-    /// must set `[tools] firecracker` before any VM can be launched.
+    /// The validated `firecracker` binary.
     pub fn firecracker(&self) -> Result<RootSafeBinPathBuf<"firecracker">, BinError> {
         let bin = self.tools.firecracker.as_deref();
         Ok(RootSafeBinPathBuf::open(
@@ -61,9 +54,7 @@ impl Config {
         )?)
     }
 
-    /// The Firecracker jailer binary, validated as root-owned and correctly named.
-    /// Errors [`BinError::Unconfigured`] when absent from config — an operator
-    /// must set `[tools] jailer` before any VM can be launched.
+    /// The validated `jailer` binary.
     pub fn jailer(&self) -> Result<RootSafeBin<"jailer">, BinError> {
         let bin = self.tools.jailer.as_deref();
         Ok(RootSafeBin::open(

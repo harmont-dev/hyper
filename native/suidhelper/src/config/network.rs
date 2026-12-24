@@ -11,10 +11,7 @@ use thiserror::Error;
 #[error("VM networking needs a [net] table in /etc/hyper/config.toml")]
 pub struct NetUnconfigured;
 
-/// The `[net]` table: where VM traffic leaves the host, and which IPv6 prefix it uses.
-///
-/// `uplink` is the host interface VMs reach the outside world through (`if0` in the
-/// networking cookbook); `ipv6_prefix` is the routed prefix on it, `/64` or shorter.
+/// The `[net]` table.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(try_from = "RawNet")]
 pub struct Net {
@@ -89,8 +86,7 @@ impl Net {
 }
 
 impl Config {
-    /// The `[net]` table. Errors [`NetUnconfigured`] when absent: no VM can be networked
-    /// without it.
+    /// The `[net]` table.
     pub fn net(&self) -> Result<&Net, NetUnconfigured> {
         self.net.as_ref().ok_or(NetUnconfigured)
     }
