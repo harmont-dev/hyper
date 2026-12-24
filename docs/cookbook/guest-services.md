@@ -112,9 +112,7 @@ print(s.recv(4096))
     guest_services: [%Hyper.GuestService{handler: {Echo, nil}}]
   })
 
-# Poll until the machine boots up
-booted? = fn -> match?({:ok, _}, Hyper.exec(vm, ["/bin/true"])) end
-Stream.interval(500) |> Enum.find(fn _ -> booted?.() end)
+:ok = Hyper.await_boot(vm)
 
 {:ok, %{stdout: "b'hello world'\n"}} =
   Hyper.exec(vm, ["/usr/local/bin/python3", "-c", client])

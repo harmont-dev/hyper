@@ -32,6 +32,8 @@ defmodule HyperTest do
   for {name, {fun, args}} <- [
         {"exec/3 by an unregistered vm_id", {:exec, ["vaaaaaaaaaaaaaaaa", ["/bin/true"]]}},
         {"exec/3 by a non-supervisor pid", {:exec, [:__self__, ["/bin/true"]]}},
+        {"await_boot/2 by an unregistered vm_id", {:await_boot, ["vaaaaaaaaaaaaaaaa"]}},
+        {"await_boot/2 by a non-supervisor pid", {:await_boot, [:__self__]}},
         {"usage/1 by a non-supervisor pid", {:usage, [:__self__]}},
         {"fork_vm/1 by an unregistered vm_id", {:fork_vm, ["vaaaaaaaaaaaaaaaa"]}}
       ] do
@@ -64,6 +66,16 @@ defmodule HyperTest do
       assert {:error, reason} = Hyper.exec(entry, ["/bin/true"])
       refute reason == :not_found, "#{inspect(entry)} must resolve, got :not_found"
       refute reason == :node_unreachable, "#{inspect(entry)} dispatched locally"
+    end
+  end
+
+  test "await_boot/2 routes a resolvable VM into its owning node, by vm_id and by pid" do
+    vm_id = Hyper.Vm.Id.generate()
+    :ok = Hyper.Cluster.Routing.register_self({vm_id, :supervisor})
+    await_route(vm_id)
+
+    for entry <- [vm_id, self()] do
+      assert Hyper.await_boot(entry, Unit.Time.ms(20)) == {:error, :timeout}
     end
   end
 

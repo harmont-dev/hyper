@@ -127,6 +127,42 @@ defmodule Hyper do
   end
 
   @doc """
+  Wait for `vm` until its reachable.
+
+  `create_vm/1` returns while the guest is still booting, so before you can talk to it, you need
+  to `await_boot`.
+
+  `{:error, :timeout}` if the VM is not up within `timeout`, `{:error, :not_found}`
+  if it is not running, `{:error, :node_unreachable}` if its node cannot be reached.
+  """
+  @spec await_boot(Hyper.Vm.t() | Hyper.Vm.Id.t(), Unit.Time.t()) ::
+          :ok | {:error, :timeout | :not_found | :node_unreachable}
+  def await_boot(vm, timeout \\ Unit.Time.s(30))
+
+  def await_boot(vm, timeout) when is_pid(vm) do
+    case id(vm) do
+      nil -> {:error, :not_found}
+      vm_id -> await_boot_on(node(vm), vm_id, timeout)
+    end
+  end
+
+  def await_boot(vm_id, timeout) when is_binary(vm_id) do
+    case whereis(vm_id) do
+      nil -> {:error, :not_found}
+      node -> await_boot_on(node, vm_id, timeout)
+    end
+  end
+
+  @spec await_boot_on(node(), Hyper.Vm.Id.t(), Unit.Time.t()) ::
+          :ok | {:error, :timeout | :node_unreachable}
+  @decorate with_span("Hyper.await_boot", include: [:node, :vm_id])
+  defp await_boot_on(node, vm_id, timeout) do
+    Hyper.Rpc.call(node, Hyper.Node, :await_boot, [vm_id, timeout])
+  catch
+    :error, {:erpc, _} -> {:error, :node_unreachable}
+  end
+
+  @doc """
   Total CPU time `vm` has **actually executed**, metered from its cgroup: the
   sum of its flushed usage windows (`Hyper.Metering.Usage`) plus the owning
   node's not-yet-flushed remainder. An idle VM accrues (almost) nothing — this
