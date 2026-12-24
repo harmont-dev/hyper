@@ -22,8 +22,9 @@ defmodule Hyper.Node.Img.Mutable do
   # for why coupling resource lifetime to process lifetime is a smell.
   use GenServer, restart: :temporary
 
+  alias Hyper.Img.Db
   alias Hyper.Node.Img
-  alias Hyper.Node.Img.{Server, ThinPool}
+  alias Hyper.Node.Img.{Lease, Server, ThinPool}
 
   use OpenTelemetryDecorator
 
@@ -113,7 +114,8 @@ defmodule Hyper.Node.Img.Mutable do
     Process.flag(:trap_exit, true)
     name = dm_name(vm_id)
 
-    with {:ok, img_server} <- Img.activate(img_id),
+    with {:ok, _lease} <- lease(img_id, vm_id),
+         {:ok, img_server} <- Img.activate(img_id),
          :ok <- Server.acquire(img_server),
          ro_dev = Server.blk_path(img_server),
          {:ok, %{dev: dev, id: id}} <- ThinPool.create_volume(name, ro_dev, disk) do
@@ -145,6 +147,7 @@ defmodule Hyper.Node.Img.Mutable do
          # describe and create_snap; released once the snapshot is independent.
          :ok <- acquire(parent, self()),
          %{thin_name: origin_name} = describe(parent),
+         {:ok, _lease} <- lease(img_id, vm_id),
          {:ok, img_server} <- Img.activate(img_id),
          :ok <- Server.acquire(img_server),
          ro_dev = Server.blk_path(img_server),
@@ -166,6 +169,11 @@ defmodule Hyper.Node.Img.Mutable do
     else
       {:error, reason} -> {:stop, reason}
     end
+  end
+
+  @spec lease(Hyper.Img.id(), Hyper.Vm.Id.t()) :: GenServer.on_start()
+  defp lease(img_id, vm_id) do
+    Lease.start_link(%Lease.Opts{img_id: img_id, vm_id: vm_id, ttl: Db.Lease.default_ttl()})
   end
 
   @spec lookup(Hyper.Vm.Id.t()) ::
