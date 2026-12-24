@@ -49,9 +49,18 @@ defmodule Hyper.Cfg.Toml do
 
   @spec load :: map()
   defp load do
-    case File.read(@config_path) do
-      {:ok, body} -> Toml.decode!(body)
-      {:error, _} -> %{}
+    case Sys.Posix.read_root_only(@config_path) do
+      {:ok, body} ->
+        Toml.decode!(body)
+
+      {:error, :enoent} ->
+        %{}
+
+      {:error, :untrusted} ->
+        raise "refusing #{@config_path}: it must be a regular file owned by root:root"
+
+      {:error, reason} ->
+        raise File.Error, reason: reason, action: "read file", path: @config_path
     end
   end
 end
