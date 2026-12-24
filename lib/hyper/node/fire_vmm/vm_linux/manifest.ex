@@ -3,7 +3,7 @@ defmodule Hyper.Node.FireVMM.VmLinux.Manifest do
   The statically-embedded vmlinux release manifest.
 
   `priv/vmlinux/manifest.json` is vendored verbatim from a pinned
-  `github.com/harmont-dev/hyper-vmlinux` release and read at compile time, so the
+  `github.com/hypervm-sh/hyper-vmlinux` release and read at compile time, so the
   per-build SHA-256 sums (used by `Hyper.Node.FireVMM.VmLinux.Provider` to verify
   downloads) are baked into the compiled module and cannot drift from what was
   published. `@external_resource` forces a recompile if the file changes.
@@ -13,7 +13,7 @@ defmodule Hyper.Node.FireVMM.VmLinux.Manifest do
 
   alias Hyper.Node.FireVMM.VmLinux.Manifest.Build
 
-  @repo "harmont-dev/hyper-vmlinux"
+  @repo "hypervm-sh/hyper-vmlinux"
   @manifest_path "priv/vmlinux/manifest.json"
   @external_resource @manifest_path
 

@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Report vulnerabilities privately, through [GitHub's advisory
-form](https://github.com/harmont-dev/hyper/security/advisories/new) or by email
+form](https://github.com/hypervm-sh/hyper/security/advisories/new) or by email
 to <marko@harmont.dev>. Do not open a public issue, pull request or discussion.
 
 Include what you can of:
@@ -63,6 +63,6 @@ me, open a public CVE.
 
 ## Supported versions
 
-Only the [latest release](https://github.com/harmont-dev/hyper/releases/latest)
+Only the [latest release](https://github.com/hypervm-sh/hyper/releases/latest)
 and `main` receive security fixes.
 

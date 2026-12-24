@@ -48,5 +48,5 @@ BEAM.
 - Privileged Rust setuid helper for the host operations the BEAM cannot do safely.
 - OpenTelemetry tracing across the subsystems.
 
-[Unreleased]: https://github.com/harmont-dev/hyper/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/harmont-dev/hyper/releases/tag/v0.1.0
+[Unreleased]: https://github.com/hypervm-sh/hyper/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/hypervm-sh/hyper/releases/tag/v0.1.0

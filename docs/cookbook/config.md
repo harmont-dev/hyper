@@ -259,8 +259,8 @@ Hyper requires Linux images for the architectures it runs on:
 
 | Config Key | `config.exs` | `config.toml` | Default                                                                                      | Notes |
 | ---------- | ------------ | ------------- | -------------------------------------------------------------------------------------------- | ----- |
-| `amd64`    | `.amd64`     | `.amd64`      | Automatically downloaded from [hyper-vmlinux](https://github.com/harmont-dev/hyper-vmlinux). | [Absolute Path](#absolute-path). |
-| `aarch64`  | `.aarch64`   | `.aarch64`    | Automatically downloaded from [hyper-vmlinux](https://github.com/harmont-dev/hyper-vmlinux). | [Absolute Path](#absolute-path). |
+| `amd64`    | `.amd64`     | `.amd64`      | Automatically downloaded from [hyper-vmlinux](https://github.com/hypervm-sh/hyper-vmlinux). | [Absolute Path](#absolute-path). |
+| `aarch64`  | `.aarch64`   | `.aarch64`    | Automatically downloaded from [hyper-vmlinux](https://github.com/hypervm-sh/hyper-vmlinux). | [Absolute Path](#absolute-path). |
 
 <!-- tabs open -->
 ### `config.exs`

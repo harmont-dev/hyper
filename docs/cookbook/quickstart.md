@@ -26,7 +26,7 @@ error before touching the host.
 ## Run it
 
 ```sh
-git clone https://github.com/harmont-dev/hyper && cd hyper
+git clone https://github.com/hypervm-sh/hyper && cd hyper
 # NOTE - Run as your normal user; do not use sudo ./setup.sh.
 ./setup.sh    # one-time host provisioning (asks for sudo)
               # NOTE: please read this script and ensure you're comfortable

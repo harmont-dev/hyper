@@ -177,5 +177,5 @@ await client.StopVm(hyper_pb2.StopVmRequest(vm_id=created.vm_id))  # -> StopVmRe
 ```
 
 For full documentation, please read the documentation in the
-[`.proto`](https://github.com/harmont-dev/hyper/blob/main/proto/hyper/grpc/v1/hyper.proto)
+[`.proto`](https://github.com/hypervm-sh/hyper/blob/main/proto/hyper/grpc/v1/hyper.proto)
 file.
