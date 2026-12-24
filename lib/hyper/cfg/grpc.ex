@@ -70,9 +70,10 @@ defmodule Hyper.Cfg.Grpc do
   """
   @spec server_options(t()) :: keyword()
   def server_options(%__MODULE__{} = config) do
+    adapter_opts = put_unless(config.adapter_opts, :cred, config.cred, nil)
+
     [endpoint: Hyper.Grpc.Endpoint, port: config.port, start_server: true]
-    |> put_unless(:cred, config.cred, nil)
-    |> put_unless(:adapter_opts, config.adapter_opts, [])
+    |> put_unless(:adapter_opts, adapter_opts, [])
   end
 
   @spec put_unless(keyword(), atom(), term(), term()) :: keyword()
