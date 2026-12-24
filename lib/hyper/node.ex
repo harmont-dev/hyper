@@ -51,6 +51,7 @@ defmodule Hyper.Node do
   alias Hyper.Node.Vmlinux
 
   @vm_sup Hyper.Node.VMSupervisor
+  @boot_sup Hyper.Node.BootSupervisor
   @quiesce_max_reply Unit.Information.kib(4)
 
   def start_link(_opts \\ []) do
@@ -68,9 +69,15 @@ defmodule Hyper.Node do
 
   @impl true
   def init(%Net.Ip.Host{} = host) do
+    id_pools = [Hyper.Node.Users, {Net, host}]
+
     vms = [
-      Hyper.Node.Users,
-      {Net, host},
+      %{
+        id: :id_pools,
+        type: :supervisor,
+        start: {Supervisor, :start_link, [id_pools, [strategy: :one_for_all, max_restarts: 0]]}
+      },
+      {Task.Supervisor, name: @boot_sup},
       {Registry, keys: :unique, name: FireVMM.Policy.registry()},
       Hyper.Node.Budget.Ledger,
       {DynamicSupervisor, name: @vm_sup, strategy: :one_for_one},
@@ -105,14 +112,9 @@ defmodule Hyper.Node do
   @spec start_image_vm(Hyper.Vm.Id.t(), Hyper.Vm.Spec.t()) :: {:ok, pid()} | {:error, term()}
   @decorate with_span("Hyper.Node.start_image_vm", include: [:vm_id, :spec])
   def start_image_vm(vm_id, %Hyper.Vm.Spec{} = spec) do
-    with :ok <- Hyper.GuestService.ensure_loaded(spec.guest_services),
-         {:ok, uid, net_id} <- claim_ids(),
-         {:ok, mutable} <-
-           acquire_or_release(uid, net_id, fn ->
-             Img.create_mutable(spec.img_id, vm_id, Hyper.Vm.Instance.spec(spec.type).disk)
-           end) do
-      boot_with_mutable(vm_id, spec, uid, net_id, mutable)
-    end
+    boot(vm_id, spec, fn ->
+      Img.create_mutable(spec.img_id, vm_id, Hyper.Vm.Instance.spec(spec.type).disk)
+    end)
   end
 
   @doc """
@@ -132,18 +134,36 @@ defmodule Hyper.Node do
       guest_services: parent.guest_services
     }
 
+    boot(child_vm_id, spec, fn ->
+      Img.create_fork(
+        parent.img_id,
+        parent.vm_id,
+        child_vm_id,
+        Hyper.Vm.Instance.spec(parent.type).disk
+      )
+    end)
+  end
+
+  @spec boot(Hyper.Vm.Id.t(), Hyper.Vm.Spec.t(), (-> {:ok, pid()} | {:error, term()})) ::
+          {:ok, pid()} | {:error, term()}
+  defp boot(vm_id, spec, start_mutable) do
+    ctx = OpenTelemetry.Ctx.get_current()
+
+    @boot_sup
+    |> Task.Supervisor.async_nolink(fn ->
+      _ = OpenTelemetry.Ctx.attach(ctx)
+      claim_and_boot(vm_id, spec, start_mutable)
+    end)
+    |> Task.await(:infinity)
+  end
+
+  @spec claim_and_boot(Hyper.Vm.Id.t(), Hyper.Vm.Spec.t(), (-> {:ok, pid()} | {:error, term()})) ::
+          {:ok, pid()} | {:error, term()}
+  defp claim_and_boot(vm_id, spec, start_mutable) do
     with :ok <- Hyper.GuestService.ensure_loaded(spec.guest_services),
          {:ok, uid, net_id} <- claim_ids(),
-         {:ok, mutable} <-
-           acquire_or_release(uid, net_id, fn ->
-             Img.create_fork(
-               parent.img_id,
-               parent.vm_id,
-               child_vm_id,
-               Hyper.Vm.Instance.spec(parent.type).disk
-             )
-           end) do
-      boot_with_mutable(child_vm_id, spec, uid, net_id, mutable)
+         {:ok, mutable} <- acquire_or_release(uid, net_id, start_mutable) do
+      boot_with_mutable(vm_id, spec, uid, net_id, mutable)
     end
   end
 
