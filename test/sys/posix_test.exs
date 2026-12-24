@@ -59,6 +59,42 @@ defmodule Sys.PosixTest do
     end
   end
 
+  describe "read_root_only/1" do
+    test "reads a file only root can write" do
+      assert Posix.read_root_only("/etc/passwd") == File.read("/etc/passwd")
+    end
+
+    test "refuses everything else without reading it" do
+      Tmp.with_tempdir(fn dir ->
+        link = Path.join(dir, "link")
+        File.ln_s!("/etc/passwd", link)
+        fifo = Path.join(dir, "fifo")
+        {_, 0} = System.cmd("mkfifo", [fifo])
+
+        rows = [
+          {"a symlink to a trusted file", link, :untrusted},
+          {"a fifo", fifo, :untrusted},
+          {"a directory", "/etc", :untrusted},
+          {"a missing file", Path.join(dir, "missing"), :enoent}
+        ]
+
+        for {name, path, reason} <- rows do
+          assert Posix.read_root_only(path) == {:error, reason}, name
+        end
+      end)
+    end
+
+    test "refuses a file root does not own, whatever its mode" do
+      unless root?() do
+        Tmp.with_tempdir(fn dir ->
+          for mode <- [0o400, 0o600, 0o644, 0o664, 0o666] do
+            assert Posix.read_root_only(regular_file(dir, mode)) == {:error, :untrusted}
+          end
+        end)
+      end
+    end
+  end
+
   describe "ensure_writable_dir/1" do
     test "accepts an existing writable directory" do
       Tmp.with_tempdir(fn dir -> assert Posix.ensure_writable_dir(dir) == {:ok} end)
