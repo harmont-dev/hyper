@@ -127,11 +127,10 @@ defmodule Hyper do
   end
 
   @doc """
-  Wait for `vm` -- a pid (from `create_vm/1`) or a `Hyper.Vm.Id.t()` binary -- to
-  boot, so that it can take an `exec/3`.
+  Wait for `vm` until its reachable.
 
-  `create_vm/1` returns while the guest is still booting. A VM that crashes boots
-  again, and has to be awaited again.
+  `create_vm/1` returns while the guest is still booting, so before you can talk to it, you need
+  to `await_boot`.
 
   `{:error, :timeout}` if the VM is not up within `timeout`, `{:error, :not_found}`
   if it is not running, `{:error, :node_unreachable}` if its node cannot be reached.

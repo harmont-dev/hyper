@@ -30,8 +30,7 @@ defmodule Hyper.Node.FireVMM.Agent do
   @default_max_reply Information.mib(16)
   @reply_overrun Information.kib(64)
 
-  # How often a VM still booting is probed for its agent: what `await_boot/2` adds at most,
-  # against a probe's cost, a Unix-socket connect and one CONNECT line to firecracker.
+  # How often a VM still booting is probed for its agent.
   @agent_probe_ms 2
 
   @type result ::
@@ -118,8 +117,6 @@ defmodule Hyper.Node.FireVMM.Agent do
     probe(Jailer.host_vsock(vm_id), deadline)
   end
 
-  # Nothing tells the host when the guest agent starts listening; firecracker refuses a CONNECT
-  # to a guest port nothing listens on at once, so the agent is probed until it answers.
   @spec probe(Path.t(), integer()) :: :ok | {:error, :timeout}
   defp probe(vsock, deadline) do
     cond do
