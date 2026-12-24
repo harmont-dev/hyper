@@ -416,14 +416,29 @@ sudo install -o root -g hyper -m 4750 \
   /usr/local/libexec/hyper/hyper-suidhelper
 ```
 
-### Device Rules
+### Udev
+
+If you have `udev` (you probably do), make sure you install Hyper's udev rule:
 
 ```sh
 sudo install -o root -g root -m 0644 deps/hypervm/priv/udev/10-hyper.rules /etc/udev/rules.d/
 sudo udevadm control --reload
-printf 'devices {\n\tglobal_filter = [ "r|^/dev/mapper/hyper-|" ]\n}\n' \
-    | sudo tee -a /etc/lvm/lvmlocal.conf
 ```
+
+Hyper will fail to boot if this is not set.
+
+### LVM
+
+If you have LVM on your host, make sure you filter out Hyper devices, by adding
+something like:
+
+```text
+devices {
+    global_filter = [ "r|^/dev/mapper/hyper-|" ]
+}
+```
+
+Hyper will fail to boot if this is not set.
 
 ### Database Migrations
 
