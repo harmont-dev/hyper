@@ -74,6 +74,9 @@ defmodule Hyper.Node.Img.ThinPool do
   @decorate with_span("Hyper.Node.Img.ThinPool.destroy", include: [:name, :id])
   def destroy(name, id), do: GenServer.call(__MODULE__, {:destroy, name, id})
 
+  @spec destroy_orphan(String.t()) :: :ok | {:error, SuidHelper.err()}
+  def destroy_orphan(name), do: SuidHelper.Thin.destroy(@pool_name, name)
+
   @impl true
   @decorate with_span("Hyper.Node.Img.ThinPool.init")
   def init(_opts) do

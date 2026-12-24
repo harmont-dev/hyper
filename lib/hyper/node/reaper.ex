@@ -30,7 +30,7 @@ defmodule Hyper.Node.Reaper do
   alias Hyper.Node.FireVMM.Jailer
   alias Hyper.Node.Img
   alias Hyper.Node.Reaper.Plan
-  alias Hyper.SuidHelper.{Dmsetup, Vm}
+  alias Hyper.SuidHelper.Vm
 
   @vm_sup Hyper.Node.VMSupervisor
   @netns_dir "/run/netns"
@@ -185,7 +185,7 @@ defmodule Hyper.Node.Reaper do
     Logger.warning("reaper: reaping orphan vm #{id}")
 
     log_result("jail", id, Vm.teardown(id))
-    log_result("dm volume", id, Dmsetup.remove(Img.Mutable.dm_name(id)))
+    log_result("dm volume", id, Img.ThinPool.destroy_orphan(Img.Mutable.dm_name(id)))
 
     :ok
   end
