@@ -41,6 +41,14 @@ defmodule Hyper.Node.FireVMM.AgentHostileTest do
       :cowboy_req.stream_trailers(%{"grpc-status" => "0"}, req)
     end
 
+    defp reply({:flood_on_go, test}, req) do
+      send(test, {:synced, self()})
+
+      receive do
+        :go -> reply(:flood, req)
+      end
+    end
+
     defp reply(:trickle, req) do
       :cowboy_req.stream_body(<<0, 1_000_000::32>>, :nofin, req)
 
@@ -54,7 +62,8 @@ defmodule Hyper.Node.FireVMM.AgentHostileTest do
   @guests [
     {"vhostileundecodable", :undecodable},
     {"vhostilebadtrailer", :bad_trailer},
-    {"vhostiletrickle", :trickle}
+    {"vhostiletrickle", :trickle},
+    {"vhostileoversized", :flood}
   ]
 
   setup_all do
@@ -87,19 +96,21 @@ defmodule Hyper.Node.FireVMM.AgentHostileTest do
 
   test "a hostile reply ends the call within the deadline, and closes the connection" do
     rows = [
-      {"vhostileundecodable", &match?({:error, {:bad_agent_reply, _}}, &1)},
+      {"vhostileundecodable", [], &match?({:error, {:bad_agent_reply, _}}, &1)},
       # grpc >= 1.1 no longer rejects a malformed in-body trailers frame; the
       # guest controls its own reply anyway, so either outcome is safe.
-      {"vhostilebadtrailer",
+      {"vhostilebadtrailer", [],
        &(match?({:ok, _}, &1) or match?({:error, {:bad_agent_reply, _}}, &1))},
-      {"vhostiletrickle", &(&1 == {:error, :timeout})}
+      {"vhostiletrickle", [], &(&1 == {:error, :timeout})},
+      {"vhostileoversized", [max_reply: Information.kib(4)],
+       &(&1 == {:error, {:bad_agent_reply, :too_large}})}
     ]
 
-    for {id, expected?} <- rows do
+    for {id, opts, expected?} <- rows do
       before = connections()
 
       {elapsed_us, result} =
-        :timer.tc(fn -> Agent.exec(id, ["/bin/sync"], timeout: @deadline_ms) end)
+        :timer.tc(fn -> Agent.exec(id, ["/bin/sync"], [timeout: @deadline_ms] ++ opts) end)
 
       assert expected?.(result), "#{id}: #{inspect(result)}"
       assert elapsed_us < (@deadline_ms + 1_000) * 1_000, "#{id} took #{elapsed_us}us"
@@ -109,7 +120,7 @@ defmodule Hyper.Node.FireVMM.AgentHostileTest do
 
   test "a reply larger than the relay cap ends the call as an error instead of being buffered" do
     id = "vhostileflood"
-    _ = start_flood(id)
+    _ = start_vm(id, :flood)
     before = connections()
 
     {elapsed_us, result} =
@@ -122,7 +133,7 @@ defmodule Hyper.Node.FireVMM.AgentHostileTest do
   end
 
   @tag :capture_log
-  test "a guest that floods the sync before a fork gets only a sliver of it into the node" do
+  test "a guest that floods the sync before a fork cannot fill a caller too busy to hang up" do
     start_supervised!(Routing)
 
     rows = [
@@ -131,15 +142,30 @@ defmodule Hyper.Node.FireVMM.AgentHostileTest do
     ]
 
     for {id, fork} <- rows do
-      received = start_flood(id)
+      received = start_vm(id, {:flood_on_go, self()})
       start_parent(id)
 
-      {_, ref} = spawn_monitor(fn -> fork.(id) end)
-      assert_receive {:DOWN, ^ref, :process, _, _}, @flood_deadline_ms
+      {forking, ref} = spawn_monitor(fn -> fork.(id) end)
+      assert_receive {:synced, guest}, 1_000
 
-      bytes = :counters.get(received, 1)
-      assert bytes > 0, "#{id} never synced its parent"
+      true = :erlang.suspend_process(forking)
+      send(guest, :go)
+      bytes = settled(received)
+      true = :erlang.resume_process(forking)
+
       assert bytes < Information.as_bytes(Information.kib(128)), "#{id} let in #{bytes} bytes"
+      assert_receive {:DOWN, ^ref, :process, _, _}, @flood_deadline_ms
+    end
+  end
+
+  defp settled(counter, last \\ -1) do
+    case :counters.get(counter, 1) do
+      ^last ->
+        last
+
+      now ->
+        Process.sleep(200)
+        settled(counter, now)
     end
   end
 
@@ -171,10 +197,10 @@ defmodule Hyper.Node.FireVMM.AgentHostileTest do
       )
   end
 
-  defp start_flood(id) do
+  defp start_vm(id, mode) do
     guest_path = Path.join(Hyper.Cfg.Dirs.socket_dir(), "guest-#{id}.sock")
     vsock_path = Path.join(Hyper.Cfg.Dirs.socket_dir(), "vsock-#{id}.sock")
-    dispatch = :cowboy_router.compile([{:_, [{:_, Guest, :flood}]}])
+    dispatch = :cowboy_router.compile([{:_, [{:_, Guest, mode}]}])
 
     {:ok, _} =
       :cowboy.start_clear(
