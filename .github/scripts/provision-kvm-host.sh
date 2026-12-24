@@ -20,9 +20,28 @@
 #     operator use the uplink's real prefix; the runner has no global IPv6)
 #   - DEBIAN_FRONTEND=noninteractive (install.md is written for an interactive
 #     operator session; CI has no tty to prompt on)
+#   - [security] allow_vulnerable_kernel = true: the runner's Ubuntu kernel
+#     can never prove the PwnEscape (CVE-2026-99999) fix, which has no
+#     off switch, so the boot guard would refuse it. Nesting is still turned
+#     off below so the runner stays unexposed to Januscape/Zapscape.
 set -euo pipefail
 
 export DEBIAN_FRONTEND=noninteractive
+
+# Ubuntu kernels can't prove the Januscape/Zapscape fixes, so take nesting off
+# to make them unreachable. Reload before the udev rule below, since the reload
+# recreates /dev/kvm.
+printf 'options kvm_intel nested=0\noptions kvm_amd nested=0\n' \
+  | sudo tee /etc/modprobe.d/hyper-kvm.conf >/dev/null
+for m in kvm_intel kvm_amd; do
+  [ -e "/sys/module/$m/parameters/nested" ] || continue
+  case "$(cat "/sys/module/$m/parameters/nested")" in
+    N | 0) ;;
+    *) sudo modprobe -r "$m" && sudo modprobe "$m" ;;
+  esac
+done
+! grep -qx '[Y1]' /sys/module/kvm_*/parameters/nested \
+  || { echo "ERROR: KVM nesting still enabled" >&2; exit 1; }
 
 # The jailed VM uid (900000+) opens /dev/kvm; 0666 is GitHub's own documented
 # rule for KVM access on hosted runners.
@@ -130,6 +149,10 @@ ipv6_prefix = "${ipv6_prefix}"
 # load is still decaying, and nothing else runs here worth protecting.
 [budget]
 cpu_max_load = 4.0
+
+# See the header: a distro kernel cannot prove the PwnEscape fix.
+[security]
+allow_vulnerable_kernel = true
 EOF
 sudo chown root:root /etc/hyper/config.toml
 sudo chmod 0644 /etc/hyper/config.toml

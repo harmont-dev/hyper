@@ -451,6 +451,43 @@ mix ecto.create -r Hyper.Img.Db.Repo
 mix ecto.migrate -r Hyper.Img.Db.Repo
 ```
 
+### Kernels
+
+Hyper relies on your host kernel, as well as each guest's kernel. The latter is
+built-in to Hyper and automatically shipped, but you are responsible for
+ensuring the former is safe and secure.
+
+#### Host Security
+
+**You are responsible for running hosts with safe kernels.** That being said,
+Hyper will refuse to boot on kernels exposed to some known guest-to-host
+escapes:
+
+| Advisory | Reachable via | Mitigation on a distro kernel |
+|----------|---------------|-------------------------------|
+| [Januscape (CVE-2026-53359)](https://www.cve.org/CVERecord?id=CVE-2026-53359) | x86 KVM nested virtualization | disable nesting (below) |
+| [Zapscape (CVE-2026-64561)](https://www.cve.org/CVERecord?id=CVE-2026-64561) | x86 KVM nested virtualization | disable nesting (below) |
+| [PwnEscape (CVE-2026-99999)](https://www.cve.org/CVERecord?id=CVE-2026-99999) | every VM's virtio-net NIC | none |
+
+> ##### Disabling Nesting
+>
+> You can disable nesting on a kernel:
+>
+> ```sh
+> printf 'options kvm_intel nested=0\noptions kvm_amd nested=0\n' \
+>     | sudo tee /etc/modprobe.d/hyper-kvm.conf
+>
+> # Reload the vendor module (fails while any VM is running).
+> for m in kvm_intel kvm_amd; do
+>   [ -e /sys/module/$m ] && sudo modprobe -r $m && sudo modprobe $m
+> done
+>
+> cat /sys/module/kvm_*/parameters/nested # must print N (Intel) or 0 (AMD)
+> ```
+
+Hyper may not be able to prove that your kernel is secure. You may need to
+[override the kernel check](./config.md#security-configuration).
+
 ## Booting
 
 Start your application as the `hyper` user – Hyper's supervision tree boots
