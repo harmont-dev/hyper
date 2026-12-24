@@ -51,6 +51,7 @@ defmodule Hyper.Node do
   alias Hyper.Node.Vmlinux
 
   @vm_sup Hyper.Node.VMSupervisor
+  @quiesce_max_reply Unit.Information.kib(4)
 
   def start_link(_opts \\ []) do
     case test_system() do
@@ -269,7 +270,7 @@ defmodule Hyper.Node do
   # is deliberately ignored.
   @spec quiesce(Hyper.Vm.Id.t()) :: :ok
   defp quiesce(vm_id) do
-    _ = exec(vm_id, ["/bin/sync"], timeout: 2_000)
+    _ = exec(vm_id, ["/bin/sync"], timeout: 2_000, max_reply: @quiesce_max_reply)
     :ok
   end
 
