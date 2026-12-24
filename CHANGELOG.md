@@ -27,7 +27,7 @@ every host:
 
    ```sh
    printf 'net.ipv4.ip_forward = 1\nnet.ipv6.conf.all.forwarding = 1\n' \
-     sudo tee /etc/sysctl.d/90-hyper.conf
+     | sudo tee /etc/sysctl.d/90-hyper.conf
    sudo sysctl -p /etc/sysctl.d/90-hyper.conf
    sudo nft delete table ip hyper
    ```
@@ -82,12 +82,12 @@ every host:
 7. **Once per cluster**, run the migration:
 
    ```sh
-   mix eceto.migrate -r Hyper.Img.Db.Repo
+   mix ecto.migrate -r Hyper.Img.Db.Repo
    ```
 
 8. **Start the nodes and reload every image again.** Do not skip this step!
    `0.1` images are not compatible with Hyper `0.2`. They will boot, but without
-   DNS, IPv6, and disk! Delete old images with `Hyper.Img.delete/1`.
+   DNS, IPv6, or their full disk! Delete old images with `Hyper.Img.delete/1`.
 
 9. If you are using gRPC, regenerate your clients from `hyper.grpc.v1`.
 
