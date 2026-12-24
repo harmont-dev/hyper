@@ -53,7 +53,7 @@ project:
 ```elixir
 def deps do
   [
-    {:hypervm, "~> 0.1"}
+    {:hyper, "~> 0.1", hex: :hypervm}
   ]
 end
 ```

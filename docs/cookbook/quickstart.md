@@ -3,9 +3,8 @@
 Boot a real Firecracker microVM on your own Linux machine in about five
 minutes.
 
-This is the fastest path to a running Hyper node. It is a dev/eval setup – for
-a production install (dedicated system user, managed PostgreSQL, systemd)
-follow the [installation guide](install.md).
+Note this is a dev/eval setup – for a production install (dedicated system
+user, managed PostgreSQL, systemd) follow the [installation guide](install.md).
 
 ## What you need
 

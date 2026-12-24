@@ -6,9 +6,9 @@ Configuring `Hyper` is done through four layers, in priority:
 
 | File                     | Description |
 | ------------------------ | ----------- |
-| `/etc/hyper/config.exs`  | The `config.exs` file is exclusively used by the unprivileged `hyper` application. The purpose of this file is to allow you to load configuration values at runtime. If you are using a secrets manager, this is the right place to load the secrets. Must be owned by `root` and only writeable by `root`. |
-| `/etc/hyper/config.toml` | The `/etc/hyper/config.toml` file is used for static configuration. Unlike `config.exs`, it is used by both `Hyper` and `hyper-suidhelper` which means that it can impact the behavior of a process running under `root`. Must be owned by `root` and only writable by `root`. |
+| `/etc/hyper/config.exs`  | The `config.exs` file is exclusively used by the unprivileged `hyper` application. The purpose of this file is to allow you to load configuration values at runtime. If you are using a secrets manager, this is the right place to load the secrets. Must be owned by `root` and only writeable by `root`. When you embed Hyper as a dependency, use your own application's `config/runtime.exs` instead. |
 | Compile-Time `config.exs` | The compile-time configuration is generally used to fine-tune the performance of Hyper. You likely do not need to edit most of the configuration fields exposed by this file for day-to-day usage, but they are available for you to tweak. |
+| `/etc/hyper/config.toml` | The `/etc/hyper/config.toml` file is used for static configuration. Unlike `config.exs`, it is used by both `Hyper` and `hyper-suidhelper` which means that it can impact the behavior of a process running under `root`. Must be owned by `root:root` and only writable by `root`. |
 | Defaults                 | `Hyper` has a set of sane defaults for some, but not all config fields. |
 
 **Note that not all layers allow all configuration fields to be tweaked.** Read
@@ -50,7 +50,6 @@ configurable:
 | `firecracker` | -             | `.firecracker` | -                                   | [Safe Path](#safe-path) |
 | `jailer`      | -             | `.jailer`      | -                                   | [Safe Path](#safe-path) |
 | `dmsetup`     | -             | `.dmsetup`     | `"/usr/sbin/dmsetup"`               | [Safe Path](#safe-path) |
-| `losetup`     | -             | `.losetup`     | `"/usr/sbin/losetup"`               | [Safe Path](#safe-path) |
 | `nft`         | -             | `.nft`         | `"/usr/sbin/nft"`                   | [Safe Path](#safe-path). Applies the host's and each VM's IPv4 NAT. |
 | `thin_dump`   | -             | `.thin_dump`   | `"/usr/sbin/thin_dump"`             | [Safe Path](#safe-path). Reads thin snapshot metadata for fork publish; required for `Hyper.Vm.fork/1`'s cross-node path (same-node `fast_fork/1` is unaffected). |
 | `mke2fs`      | `.mke2fs`     | `.mke2fs`      | `$PATH["mke2fs"]`                   |  |
@@ -81,7 +80,6 @@ config :hyper, Hyper.Cfg.Tools,
 firecracker = "/opt/firecracker/firecracker"
 jailer      = "/opt/firecracker/jailer"
 dmsetup     = "/usr/sbin/dmsetup"
-losetup     = "/usr/sbin/losetup"
 thin_dump   = "/usr/sbin/thin_dump"
 
 # Node tools -- may also be set in config.exs, which wins when both are set.
@@ -117,7 +115,7 @@ uid_gid_range = [900000, 999999]
 | `uplink`      | -            | `.uplink`      | -       | **Required.** The host interface VM traffic leaves through (`if0` in the [networking cookbook](networking.md)). |
 | `ipv6_prefix` | -            | `.ipv6_prefix` | -       | **Required.** The routed IPv6 prefix on `uplink`, global unicast and `/64` or shorter. VMs take their addresses from `<prefix>:1::/80`. |
 | `resolver`    | -            | `.resolver`    | `"1.1.1.1"` | The IPv4 DNS resolver guests reach through their gateway, `172.16.0.1`. |
-| `blocked`     | -            | `.blocked`     | [IANA special-purpose](https://www.iana.org/assignments/iana-ipv4-special-registry/) ranges | Blocks VM access to these CIDRs. Make sure `ipv6_prefix` and `resolver` do not overlap these ranges. |
+| `blocked`     | -            | `.blocked`     | [`[net] blocked` ranges](networking.md#host) | Blocks VM access to these CIDRs. Replaces the default list. Make sure `ipv6_prefix` and `resolver` do not overlap these ranges. |
 
 A node refuses to start without this table: VM networking is not optional.
 
@@ -141,7 +139,7 @@ with `Hyper` from any language.
 | `enabled`      | `.enabled`      | `.enabled`      | `false` |  |
 | `port`         | `.port`         | `.port`         | `50051` | The port on which to serve the interface. |
 | `cred`         | `.cred`         | `.cred`         | `nil`   | Either a `GRPC.Credential` or a TOML struct `{ cert = "/path/to/cert.pem", key = "/path/to/key.pem"}`. Cleartext mode when `nil`. |
-| `adapter_opts` | `.adapter_opts` | `.adapter_opts` | `[]`    | Options forwarded to the gRPC server adapter, e.g. the bind address `ip: {0, 0, 0, 0}`. |
+| `adapter_opts` | `.adapter_opts` | -               | `[]`    | Options forwarded to the gRPC server adapter, e.g. the bind address `ip: {0, 0, 0, 0}`. |
 
 > #### Uniqueness {: .info}
 >
@@ -357,7 +355,7 @@ necessary.
 ### `config.exs`
 
 ```elixir
-config :hyper, Hyper.Cfg.Img.Gc,
+config :hyper, Hyper.Cfg.Gc,
   batch_size: 200,
   batch_pause: Unit.Time.ms(100),
   sweep_interval: Unit.Time.s(60),
@@ -505,6 +503,10 @@ jailer      = "/opt/firecracker/jailer"
 [jails]
 cgroup = "hyper"
 uid_gid_range = [900000, 999999]
+
+[net]
+uplink = "eth0"
+ipv6_prefix = "2001:db8::/64"
 
 [grpc]
 enabled = true

@@ -124,6 +124,7 @@ defmodule Hyper.MixProject do
         "docs/cookbook/config.md",
         "docs/cookbook/architecture.md",
         "docs/cookbook/networking.md",
+        "docs/cookbook/guest-services.md",
         "docs/grpc.md",
         "CONTRIBUTING.md",
         "SECURITY.md",

@@ -156,8 +156,8 @@ work_dir = "/srv/hyper"
 
 # Paths to every external binary hyper uses. All paths must be absolute.
 #
-# The privileged binaries the setuid helper runs (firecracker, jailer, dmsetup,
-# losetup) must be root-owned and not group/world writable -- the
+# The privileged binaries the setuid helper runs (firecracker, jailer,
+# dmsetup) must be root-owned and not group/world writable -- the
 # helper refuses them otherwise. The node-run tools (skopeo, umoci, mke2fs,
 # debugfs) have no such requirement.
 [tools]
@@ -169,7 +169,6 @@ jailer = "/opt/firecracker/jailer"
 
 # optional -- privileged tools, default to /usr/sbin/<name>.
 # dmsetup  = "/usr/sbin/dmsetup"
-# losetup  = "/usr/sbin/losetup"
 # nft      = "/usr/sbin/nft"
 
 # optional -- node-run tools. skopeo/mke2fs/debugfs default to the name on
@@ -346,7 +345,7 @@ runner.
 ```elixir
 def deps do
   [
-    {:hypervm, "~> 0.1"}
+    {:hyper, "~> 0.1", hex: :hypervm}
   ]
 end
 ```

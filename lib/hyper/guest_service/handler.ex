@@ -24,10 +24,19 @@ defmodule Hyper.GuestService.Handler do
   @callback handle_data(binary(), state :: term()) :: action()
 
   @doc """
-  Handle a message sent to the handler's process by something other than the VM.
+  Handle a message sent by another process, rather than by the guest.
 
-  Returning `{:reply, iodata(), term()}` allows you to push data to the client without waiting
-  for a request. If you don't implement this, the message is dropped.
+  Use this to push data to the guest without it asking first. Each connection is its own process,
+  so `self()` in `c:init/2` is the pid to send to:
+
+      def init(conn, _arg) do
+        Process.send_after(self(), :tick, 1_000)
+        {:ok, conn}
+      end
+
+      def handle_info(:tick, conn), do: {:reply, "tick", conn}
+
+  Returns the same actions as `c:handle_data/2`. If you don't implement this, messages are dropped.
   """
   @callback handle_info(term(), state :: term()) :: action()
 
