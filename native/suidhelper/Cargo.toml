@@ -1,6 +1,6 @@
 [package]
 name = "hyper-suidhelper"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Tiny setuid-root helper that runs a whitelisted set of device commands for the unprivileged Hyper node."
 license = "MIT"
