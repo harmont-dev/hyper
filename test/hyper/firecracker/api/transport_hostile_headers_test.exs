@@ -62,7 +62,11 @@ defmodule Hyper.Firecracker.Api.TransportHostileHeadersTest do
 
       task =
         Task.async(fn ->
-          Transport.request(%{method: :get, url: "/", opts: [socket_path: path]})
+          Transport.request(%{
+            method: :get,
+            url: "/",
+            opts: [socket_path: path, budget: Unit.Time.s(30)]
+          })
         end)
 
       result =

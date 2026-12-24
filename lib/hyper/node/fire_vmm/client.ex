@@ -69,6 +69,10 @@ defmodule Hyper.Node.FireVMM.Client do
   # Cap on a single Firecracker API call.
   @call_timeout :timer.seconds(35)
 
+  # One deadline for the whole transport call, below `@call_timeout`, so a
+  # daemon drip-feeding bytes cannot keep the client busy.
+  @transport_budget Unit.Time.s(30)
+
   @doc "Run a generated operation against this VM's daemon, serialized."
   @spec run(GenServer.server(), (keyword() -> result)) :: result when result: var
   def run(server, op_fun) when is_function(op_fun, 1) do
@@ -98,7 +102,7 @@ defmodule Hyper.Node.FireVMM.Client do
 
   @impl true
   def handle_call({:run, op_fun}, _from, %State{socket_path: socket_path} = state) do
-    {:reply, op_fun.(socket_path: socket_path), state}
+    {:reply, op_fun.(socket_path: socket_path, budget: @transport_budget), state}
   end
 
   @spec gen_opts(GenServer.name() | nil) :: [{:name, GenServer.name()}]

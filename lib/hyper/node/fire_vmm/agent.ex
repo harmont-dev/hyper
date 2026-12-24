@@ -10,8 +10,11 @@ defmodule Hyper.Node.FireVMM.Agent do
   use OpenTelemetryDecorator
 
   alias Hyper.Agent.V1.{ExecRequest, ExecResponse, GuestAgent}
+  alias Hyper.Node.FireVMM.Agent.Relay
+  alias Hyper.Node.FireVMM.Jailer
   alias OpenTelemetry.Tracer
   alias Unit.Information
+  alias Unit.Time
 
   # GRPC.Status codes stored as module attributes so they can be used in
   # guard-equivalent pattern matches without calling functions at match time.
@@ -26,6 +29,9 @@ defmodule Hyper.Node.FireVMM.Agent do
   @default_timeout 30_000
   @default_max_reply Information.mib(16)
   @reply_overrun Information.kib(64)
+
+  # How often a VM still booting is probed for its agent.
+  @agent_probe_ms 2
 
   @type result ::
           {:ok, %{stdout: binary(), stderr: binary(), exit_code: integer()}} | {:error, term()}
@@ -102,6 +108,28 @@ defmodule Hyper.Node.FireVMM.Agent do
 
     Tracer.set_attribute(:outcome, outcome(result))
     result
+  end
+
+  @spec await_boot(Hyper.Vm.Id.t(), Time.t()) :: :ok | {:error, :timeout}
+  @decorate with_span("Hyper.Node.FireVMM.Agent.await_boot", include: [:vm_id])
+  def await_boot(vm_id, timeout) do
+    deadline = System.monotonic_time(:millisecond) + Time.as_ms(timeout)
+    probe(Jailer.host_vsock(vm_id), deadline)
+  end
+
+  @spec probe(Path.t(), integer()) :: :ok | {:error, :timeout}
+  defp probe(vsock, deadline) do
+    cond do
+      Relay.agent_listening?(vsock, remaining(deadline)) ->
+        :ok
+
+      System.monotonic_time(:millisecond) >= deadline ->
+        {:error, :timeout}
+
+      true ->
+        Process.sleep(@agent_probe_ms)
+        probe(vsock, deadline)
+    end
   end
 
   # What the span records of a call: never its output, which can hold anything.

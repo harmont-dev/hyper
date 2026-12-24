@@ -7,6 +7,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- `Hyper.await_boot/2` waits until a VM has booted and can take an `exec`.
+  `create_vm` returns before that, so callers had to poll `exec` until it stopped
+  answering `:agent_unavailable`.
 - `Hyper.Rpc.call/5` and `Hyper.Rpc.spawn_call/5` carry the caller's OpenTelemetry
   trace context across nodes. `spawn_call/5` runs the function in a fresh
   process even on the local node and waits for the result.

@@ -247,6 +247,9 @@ defmodule Hyper.Node do
     Hyper.Node.FireVMM.Agent.exec(vm_id, argv, opts)
   end
 
+  @spec await_boot(Hyper.Vm.Id.t(), Unit.Time.t()) :: :ok | {:error, :timeout}
+  def await_boot(vm_id, timeout), do: Hyper.Node.FireVMM.Agent.await_boot(vm_id, timeout)
+
   @doc """
   The IPv6 address of the VM `vm_id` hosted **on this node**: the one its
   network lease holds. The node-local half of `Hyper.address/1`.
