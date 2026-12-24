@@ -125,7 +125,7 @@ defmodule Hyper.Node.KernelGuardPropertiesTest do
 
   test "exposure of representative hosts with nesting on" do
     for {version, expected} <- [
-          # Ubuntu 24.04: 6.8 never got an upstream backport.
+          # A 6.8 release alone gives no evidence of vendor backports.
           {{6, 8, 0}, ["CVE-2026-53359", "CVE-2026-64561", "CVE-2026-99999"]},
           {{6, 12, 95}, ["CVE-2026-64561", "CVE-2026-99999"]},
           {{6, 12, 101}, ["CVE-2026-99999"]},
@@ -140,6 +140,49 @@ defmodule Hyper.Node.KernelGuardPropertiesTest do
       ids = host |> KernelGuard.exposed(KernelGuard.advisories()) |> Enum.map(& &1.id)
       assert ids == expected, inspect(version)
     end
+  end
+
+  test "Ubuntu 24.04 generic backports apply per advisory on x86_64" do
+    for {abi, expected} <- [
+          {136, ["CVE-2026-53359", "CVE-2026-64561", "CVE-2026-99999"]},
+          {137, ["CVE-2026-64561", "CVE-2026-99999"]},
+          {146, ["CVE-2026-64561", "CVE-2026-99999"]},
+          {147, ["CVE-2026-99999"]},
+          {148, ["CVE-2026-99999"]},
+          {149, []},
+          {163, []}
+        ] do
+      release = "6.8.0-#{abi}-generic"
+      signature = "Ubuntu 6.8.0-#{abi}.#{abi}-generic 6.8.12"
+
+      host = %Host{
+        arch: :x86_64,
+        version: {6, 8, 0},
+        nested: true,
+        noble_abi: Sys.Linux.Kernel.noble_abi(release, signature)
+      }
+
+      ids = host |> KernelGuard.exposed(KernelGuard.advisories()) |> Enum.map(& &1.id)
+      assert ids == expected, release
+    end
+  end
+
+  test "Ubuntu evidence cannot clear an unverified build, architecture or advisory" do
+    [network] = guest_network()
+    host = %Host{arch: :x86_64, version: {6, 8, 0}, nested: false, noble_abi: 163}
+    assert :ok = KernelGuard.evaluate(host, false)
+
+    for other <- [
+          %{host | version: :unknown},
+          %{host | version: {6, 7, 0}},
+          %{host | arch: :aarch64},
+          %{host | arch: :unknown}
+        ] do
+      assert KernelGuard.exposed(other, [network]) == [network]
+    end
+
+    extra = %{network | id: "untracked"}
+    assert KernelGuard.exposed(host, [extra]) == [extra]
   end
 
   test "exposure of representative arm64 hosts" do

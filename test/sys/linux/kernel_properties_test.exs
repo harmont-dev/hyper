@@ -53,4 +53,24 @@ defmodule Sys.Linux.KernelPropertiesTest do
       assert Kernel.parse_release(release) == expected, release
     end
   end
+
+  test "Ubuntu's generic ABI requires a matching running kernel and build signature" do
+    release = "6.8.0-163-generic"
+    signature = "Ubuntu 6.8.0-163.163-generic 6.8.12"
+    assert Kernel.noble_abi(release, signature) == 163
+
+    for {osrelease, build} <- [
+          {release, ""},
+          {release, "Ubuntu 6.8.0-163.163~22.04.1-generic 6.8.12"},
+          {release, "Ubuntu 6.8.0-163.163-aws 6.8.12"},
+          {release, "Ubuntu 6.8.0-163.12-generic 6.8.12"},
+          {release, "Ubuntu 6.8.0-163.163-generic 6.8.12 custom"},
+          {"6.8.0-148-generic", signature},
+          {"6.8.0-163-generic-custom", signature},
+          {"6.8.0-163-aws", signature},
+          {"6.8.0-rc1", signature}
+        ] do
+      assert Kernel.noble_abi(osrelease, build) == nil, inspect({osrelease, build})
+    end
+  end
 end

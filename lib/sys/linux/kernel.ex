@@ -17,6 +17,29 @@ defmodule Sys.Linux.Kernel do
     end
   end
 
+  @doc "The running Ubuntu 24.04 generic ABI, if the kernel identifies that build."
+  @spec noble_abi() :: pos_integer() | nil
+  def noble_abi do
+    with {:ok, signature} <- File.read("/proc/version_signature"),
+         {:ok, release} <- File.read(@osrelease) do
+      noble_abi(String.trim_trailing(release, "\n"), String.trim_trailing(signature, "\n"))
+    else
+      {:error, _} -> nil
+    end
+  end
+
+  @doc """
+  Recognize the Ubuntu 6.8 generic build series with matching ABI and upload
+  numbers. A release suffix alone cannot distinguish other distro builds.
+  """
+  @spec noble_abi(String.t(), String.t()) :: pos_integer() | nil
+  def noble_abi(release, signature) do
+    case Regex.run(~r/\AUbuntu 6\.8\.0-([1-9]\d{0,2})\.(\d+)-generic \d+\.\d+\.\d+\z/, signature) do
+      [_, abi, abi] when release == "6.8.0-" <> abi <> "-generic" -> String.to_integer(abi)
+      _ -> nil
+    end
+  end
+
   @doc """
   Parse the leading upstream `major.minor[.patch]` of a release string,
   ignoring any distro suffix (`6.8.0-147-generic` → `{6, 8, 0}`).

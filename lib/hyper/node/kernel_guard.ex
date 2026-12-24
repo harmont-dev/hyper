@@ -31,11 +31,20 @@ defmodule Hyper.Node.KernelGuard do
     @type t :: %__MODULE__{
             arch: Sys.Arch.t() | :unknown,
             version: Sys.Linux.Kernel.version() | :unknown,
-            nested: boolean() | :unknown
+            nested: boolean() | :unknown,
+            noble_abi: pos_integer() | nil
           }
     @enforce_keys [:arch, :version, :nested]
-    defstruct @enforce_keys
+    defstruct @enforce_keys ++ [noble_abi: nil]
   end
+
+  # Ubuntu CVE tracker, linux source package on Noble. Unlisted advisories
+  # still require an upstream fix.
+  @noble_fixes %{
+    "CVE-2026-53359" => 137,
+    "CVE-2026-64561" => 147,
+    "CVE-2026-99999" => 149
+  }
 
   @doc "Every advisory the guard checks. Fixed versions are from the kernel.org CNA records."
   @spec advisories() :: [Advisory.t()]
@@ -115,6 +124,7 @@ defmodule Hyper.Node.KernelGuard do
     %Host{
       arch: known(Sys.Arch.current()),
       version: known(Sys.Linux.Kernel.version()),
+      noble_abi: Sys.Linux.Kernel.noble_abi(),
       nested: Sys.Linux.Kvm.nested()
     }
   end
@@ -142,8 +152,21 @@ defmodule Hyper.Node.KernelGuard do
   @doc "The advisories `host` is exposed to: reachable and not provably fixed."
   @spec exposed(Host.t(), [Advisory.t()]) :: [Advisory.t()]
   def exposed(%Host{} = host, advisories) do
-    Enum.filter(advisories, &(reachable?(&1.surface, host) and not fixed?(&1, host.version)))
+    Enum.filter(advisories, fn advisory ->
+      reachable?(advisory.surface, host) and
+        not (fixed?(advisory, host.version) or backported?(advisory, host))
+    end)
   end
+
+  defp backported?(%Advisory{id: id}, %Host{arch: :x86_64, version: {6, 8, 0}, noble_abi: abi})
+       when is_integer(abi) do
+    case Map.fetch(@noble_fixes, id) do
+      {:ok, first} -> abi >= first
+      :error -> false
+    end
+  end
+
+  defp backported?(_, _), do: false
 
   @doc "Whether `version` provably carries the fix for (or predates) `advisory`."
   @spec fixed?(Advisory.t(), Sys.Linux.Kernel.version() | :unknown) :: boolean()
