@@ -12,7 +12,7 @@ defmodule Hyper.Node.KernelGuard do
     first fixed patch; `mainline` is the first release carrying the fix.
     """
 
-    @type surface :: :x86_nested_mmu | :guest_network
+    @type surface :: :x86_nested_mmu | :arm64_vgic_its | :guest_network
     @type t :: %__MODULE__{
             id: String.t(),
             name: String.t(),
@@ -69,6 +69,18 @@ defmodule Hyper.Node.KernelGuard do
           {6, 12} => 101,
           {6, 18} => 42,
           {7, 1} => 6
+        }
+      },
+      %Advisory{
+        id: "CVE-2026-46316",
+        name: "ITScape",
+        surface: :arm64_vgic_its,
+        introduced: {6, 10, 0},
+        mainline: {7, 1},
+        fixed_in: %{
+          {6, 12} => 93,
+          {6, 18} => 35,
+          {7, 0} => 12
         }
       },
       %Advisory{
@@ -149,6 +161,8 @@ defmodule Hyper.Node.KernelGuard do
   defp reachable?(:x86_nested_mmu, %Host{arch: arch, nested: nested}),
     do: arch != :aarch64 and nested != false
 
+  defp reachable?(:arm64_vgic_its, %Host{arch: arch}), do: arch != :x86_64
+
   defp reachable?(:guest_network, %Host{}), do: true
 
   defp describe(%Advisory{} = advisory, %Host{} = host) do
@@ -162,6 +176,9 @@ defmodule Hyper.Node.KernelGuard do
       "Upgrade to a fixed kernel or disable nesting (options kvm_intel nested=0 / " <>
       "options kvm_amd nested=0 in /etc/modprobe.d, then reload the module)"
   end
+
+  defp exposure(:arm64_vgic_its, %Host{}),
+    do: ", and every arm64 VM's interrupt controller reaches it. Upgrade to a fixed kernel"
 
   defp exposure(:guest_network, %Host{}),
     do: ", and every VM's virtio-net NIC reaches it. Upgrade to a fixed kernel"

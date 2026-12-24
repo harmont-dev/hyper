@@ -43,6 +43,7 @@ defmodule Hyper.Node.KernelGuardPropertiesTest do
 
   defp nested_mmu, do: Enum.filter(KernelGuard.advisories(), &(&1.surface == :x86_nested_mmu))
   defp guest_network, do: Enum.filter(KernelGuard.advisories(), &(&1.surface == :guest_network))
+  defp vgic_its, do: Enum.filter(KernelGuard.advisories(), &(&1.surface == :arm64_vgic_its))
 
   property "nested virt off or aarch64 leaves no host exposed to a nested-MMU advisory" do
     check all(h <- host(), mitigated <- member_of([:nested_off, :aarch64])) do
@@ -60,6 +61,13 @@ defmodule Hyper.Node.KernelGuardPropertiesTest do
     check all(h <- host(), a <- member_of(guest_network())) do
       assert KernelGuard.exposed(h, [a]) ==
                if(KernelGuard.fixed?(a, h.version), do: [], else: [a])
+    end
+  end
+
+  property "a vGIC ITS advisory is exposed iff the host may be arm64 and the version is not fixed" do
+    check all(h <- host(), a <- member_of(vgic_its())) do
+      exposed? = h.arch != :x86_64 and not KernelGuard.fixed?(a, h.version)
+      assert KernelGuard.exposed(h, [a]) == if(exposed?, do: [a], else: [])
     end
   end
 
@@ -129,6 +137,21 @@ defmodule Hyper.Node.KernelGuardPropertiesTest do
           {{2, 6, 26}, []}
         ] do
       host = %Host{arch: :x86_64, version: version, nested: true}
+      ids = host |> KernelGuard.exposed(KernelGuard.advisories()) |> Enum.map(& &1.id)
+      assert ids == expected, inspect(version)
+    end
+  end
+
+  test "exposure of representative arm64 hosts" do
+    for {version, expected} <- [
+          {{6, 8, 0}, ["CVE-2026-99999"]},
+          {{6, 12, 92}, ["CVE-2026-46316", "CVE-2026-99999"]},
+          {{6, 12, 93}, ["CVE-2026-99999"]},
+          {{6, 12, 113}, []},
+          {{7, 0, 11}, ["CVE-2026-46316", "CVE-2026-99999"]},
+          {{7, 1, 0}, ["CVE-2026-99999"]}
+        ] do
+      host = %Host{arch: :aarch64, version: version, nested: true}
       ids = host |> KernelGuard.exposed(KernelGuard.advisories()) |> Enum.map(& &1.id)
       assert ids == expected, inspect(version)
     end
