@@ -2,27 +2,6 @@ defmodule Hyper.Node.KernelGuard do
   @moduledoc """
   Boot guard refusing to host VMs on a kernel exposed to a known guest-to-host
   escape.
-
-  A host is exposed to an advisory iff its vulnerable code is **reachable** and
-  the kernel is **not provably fixed**:
-
-    * **fixed** is judged from the upstream version alone: at or above the
-      mainline release that first carried the fix, or at or above the fixed
-      patch of a stable branch that received a backport. Distro kernels backport
-      without bumping the version (`6.8.0-147-generic`), so they can never prove
-      a fix this way — the guard errs towards "vulnerable", never "fixed". A
-      version below the one that introduced the bug is unaffected.
-    * **reachable** is the advisory's attack surface on this host:
-      * `:x86_nested_mmu` — the x86 KVM shadow MMU, which a guest reaches only
-        through nested virtualization; with `kvm_{intel,amd}.nested=0` it is
-        unreachable on any kernel version. That is the remediation for distro
-        kernels.
-      * `:guest_network` — the host network stack behind every VM's
-        virtio-net NIC. Networking is mandatory, so it is always reachable and
-        only a provably fixed kernel (or the waiver) passes.
-
-  An unknown version or nested state counts against the host. Operators can
-  waive the guard wholesale with `Hyper.Cfg.Security.allow_vulnerable_kernel?/0`.
   """
 
   require Logger
