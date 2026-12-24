@@ -78,6 +78,9 @@ defmodule Sys.Posix do
     end
   end
 
+  @spec private_dir_mode :: 0o700
+  def private_dir_mode, do: @private_dir_mode
+
   @spec private_file_mode :: 0o600
   def private_file_mode, do: @private_file_mode
 
