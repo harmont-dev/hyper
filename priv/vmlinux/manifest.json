@@ -1,34 +1,34 @@
 {
-  "sha" : "bab2b3a92382df318e60b6b52376d2a9f5b5456c",
+  "sha" : "c5b36f82d22df30ccbbb619e5697b2b6851cfcc4",
   "builds" : [ {
-    "name" : "x86_64-5.10",
-    "arch" : "x86_64",
-    "version" : "5.10.259",
-    "asset" : "vmlinux-x86_64-5.10",
-    "sha256" : "50b1a0b00d10b4e02ddcbe9e9860328968d400e86cbda4c0ed2bd2919947e315"
-  }, {
-    "name" : "x86_64-6.1",
-    "arch" : "x86_64",
-    "version" : "6.1.176",
-    "asset" : "vmlinux-x86_64-6.1",
-    "sha256" : "fd24f0ce7c5d6f23d86c9cf7c63a140b46bcf5e7756a9d522756a80ea89ce5e4"
-  }, {
-    "name" : "aarch64-5.10",
-    "arch" : "aarch64",
-    "version" : "5.10.259",
-    "asset" : "vmlinux-aarch64-5.10",
-    "sha256" : "de5009cb24e6204a6dedc3baf1790c8f3016bd724d4745e36e12f2ea45ce5bd2"
-  }, {
     "name" : "aarch64-6.1",
     "arch" : "aarch64",
     "version" : "6.1.176",
     "asset" : "vmlinux-aarch64-6.1",
-    "sha256" : "f324c34ee5536690e39e65991393d5813ad34b4a991cfb85ca65440fba9ec6fa"
+    "sha256" : "a1049a7cc76d255f00f2ee9816dec8a27a348986cb092f1a2a30ef14e8f4255a"
   }, {
     "name" : "x86_64-5.10-no-acpi",
     "arch" : "x86_64",
     "version" : "5.10.259",
     "asset" : "vmlinux-x86_64-5.10-no-acpi",
-    "sha256" : "8c1cea3bd8b54f05a1fa13dbbc3c46b17b1df28875720a5b59a06971daaf32f7"
+    "sha256" : "d73937c632b3f8b2e0eee26d1e3148f691039d862287fb2a71be7ea779eedce9"
+  }, {
+    "name" : "x86_64-5.10",
+    "arch" : "x86_64",
+    "version" : "5.10.259",
+    "asset" : "vmlinux-x86_64-5.10",
+    "sha256" : "4edbbb130723313e6dce834073275169093995e456e8bfe7b2ffb6a598906506"
+  }, {
+    "name" : "x86_64-6.1",
+    "arch" : "x86_64",
+    "version" : "6.1.176",
+    "asset" : "vmlinux-x86_64-6.1",
+    "sha256" : "a03c717e9eb6f54b91a81ecf34e1acdb815db9b476c2c05eacffa899dfd6a302"
+  }, {
+    "name" : "aarch64-5.10",
+    "arch" : "aarch64",
+    "version" : "5.10.259",
+    "asset" : "vmlinux-aarch64-5.10",
+    "sha256" : "1bbcdb57abfa44483741619552f3b04a8c3777df9b713e6be02fa58e8a50e1c2"
   } ]
 }
