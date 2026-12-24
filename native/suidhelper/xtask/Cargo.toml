@@ -9,4 +9,4 @@ clap = { version = "4", features = ["derive"] }
 escargot = "1"
 hyperrs-elfsum = { path = "../../hyperrs-elfsum", features = ["stamp"] }
 log = "0.4"
-object = "0.36"
+object = "0.41"

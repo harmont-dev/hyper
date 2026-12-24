@@ -15,7 +15,7 @@ netlink-packet-core = "0.9"
 netlink-packet-route = "0.34"
 netlink-sys = "0.9"
 nix = { version = "0.29", features = ["fs", "ioctl", "mount", "poll", "sched", "user"] }
-quick-xml = { version = "0.37", features = ["serialize"] }
+quick-xml = { version = "0.43", features = ["serialize"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_with = { version = "3", optional = true }
