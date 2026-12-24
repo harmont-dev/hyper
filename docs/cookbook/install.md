@@ -429,27 +429,15 @@ mix ecto.migrate -r Hyper.Img.Db.Repo
 
 ### Kernels
 
-Hyper ships its own kernels. You can provide a custom kernel via
-`/etc/hyper/config.toml`:
+Hyper relies on your host kernel, as well as each guest's kernel. The latter is
+built-in to Hyper and automatically shipped, but you are responsible for
+ensuring the former is safe and secure.
 
-```toml
-[vmlinux]
-amd64 = "/opt/hyper/kernels/vmlinux-amd64"
-aarch64 = "/opt/hyper/kernels/vmlinux-aarch64"
-```
+#### Host Security
 
-or via `/etc/hyper/config.exs`:
-
-```elixir
-config :hyper, Hyper.Cfg.VmLinux,
-  amd64: "...",
-  aarch64: "..."
-```
-
-#### Security
-
-**You are responsible for running secure and safe kernels.** That being said,
-Hyper will refuse to boot kernels exposed to some known guest-to-host escapes:
+**You are responsible for running hosts with safe kernels.** That being said,
+Hyper will refuse to boot on kernels exposed to some known guest-to-host
+escapes:
 
 | Advisory | Reachable via | Mitigation on a distro kernel |
 |----------|---------------|-------------------------------|
@@ -458,8 +446,6 @@ Hyper will refuse to boot kernels exposed to some known guest-to-host escapes:
 | [PwnEscape (CVE-2026-99999)](https://www.cve.org/CVERecord?id=CVE-2026-99999) | every VM's virtio-net NIC | none |
 
 > ##### Disabling Nesting
->
-> You do not need to do this with the built-in default kernels.
 >
 > You can disable nesting on a kernel:
 >
@@ -475,9 +461,8 @@ Hyper will refuse to boot kernels exposed to some known guest-to-host escapes:
 > cat /sys/module/kvm_*/parameters/nested # must print N (Intel) or 0 (AMD)
 > ```
 
-Hyper may not be able to prove that your kernel is secure. If you choose to run
-custom kernels, you may need to [override the kernel
-check](./config.md#security-configuration).
+Hyper may not be able to prove that your kernel is secure. You may need to
+[override the kernel check](./config.md#security-configuration).
 
 ## Booting
 
