@@ -415,6 +415,7 @@ defmodule Hyper.Node do
          :ok <- Hyper.Img.OciLoader.test_system(),
          :ok <- Hyper.Node.Users.test_system(),
          :ok <- Hyper.Node.Layer.Repo.test_system(),
+         :ok <- Hyper.Node.Udev.test_system(),
          :ok <- Hyper.SuidHelper.test_system(),
          {:ok, base, host} <- Hyper.SuidHelper.host_init(),
          :ok <- check_helper_base(base),

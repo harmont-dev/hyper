@@ -62,6 +62,14 @@ printf 'dm_snapshot\ndm_thin_pool\nloop\n' \
 sudo dmsetup targets | grep -q thin-pool \
   || fail "thin-pool dm target missing after modprobe"
 
+info "guest disks hidden from udev and LVM"
+sudo install -o root -g root -m 0644 priv/udev/10-hyper.rules /etc/udev/rules.d/
+sudo udevadm control --reload
+if ! sudo lvmconfig devices/global_filter >/dev/null 2>&1; then
+  printf 'devices {\n\tglobal_filter = [ "r|^/dev/mapper/hyper-|" ]\n}\n' \
+    | sudo tee -a /etc/lvm/lvmlocal.conf >/dev/null
+fi
+
 info "forwarding"
 printf 'net.ipv4.ip_forward = 1\nnet.ipv6.conf.all.forwarding = 1\n' \
   | sudo tee /etc/sysctl.d/90-hyper.conf >/dev/null

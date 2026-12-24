@@ -50,6 +50,13 @@ echo "dmsetup targets: ${targets}"
 grep -q thin-pool <<<"${targets}" || { echo "ERROR: thin-pool dm target missing" >&2; exit 1; }
 command -v thin_dump >/dev/null || { echo "ERROR: thin_dump missing (thin-provisioning-tools)" >&2; exit 1; }
 
+sudo install -o root -g root -m 0644 priv/udev/10-hyper.rules /etc/udev/rules.d/
+sudo udevadm control --reload
+if ! sudo lvmconfig devices/global_filter >/dev/null 2>&1; then
+  printf 'devices {\n\tglobal_filter = [ "r|^/dev/mapper/hyper-|" ]\n}\n' \
+    | sudo tee -a /etc/lvm/lvmlocal.conf >/dev/null
+fi
+
 # Ubuntu ships thin_dump as a symlink into pdata_tools; the helper's SafeBin
 # rejects symlinks, so install a dereferenced hard copy under the name the
 # multi-call binary dispatches on.
