@@ -22,11 +22,10 @@ layer in the chain **must** be a base layer. There may be an arbitrary number
 of intermediate layers. A **mutable image** is an image in which the last
 layer is a **mutable layer**.
 
-Think of an image as a **layer stack**, the same model as Docker/OCI image
-layers: start from a base layer and apply each intermediate layer's diff on
-top, in order. The stack `B → L1 → L2` is the image you get by applying `L1` to
-`B`, then `L2` to that result. Attaching a mutable layer on top makes the stack
-writable.
+Think of an image as a **stack of layers**, similar to Docker/OCI image
+layers. An image is a base layer, with intermediate layers' diffs applied on
+top of it. An image, is effectively `I = [B, L1, L2, ...]`. Hyper adds a
+mutable layer, `M`, on top of that, so that the stack is writable.
 
 <details>
 <summary>Formal definition</summary>
@@ -168,30 +167,29 @@ The configurable values are:
 
 ### Budgets
 
-Each node offers its resources to VMs under two kinds of budget, split by what
-happens when the node runs out:
+Each node manages two types of budgets:
 
   - **Reserved (hard) resources** — `mem` and `disk`. These are
-    *incompressible*: a VM that cannot get the memory or disk it was promised
-    can crash. Every VM reserves its full spec up front, and a node never
-    reserves more than its capacity (`mem_max`, `disk_max`).
+    *incompressible*. If Hyper overbooks `mem` and `disk`, a VM which was
+    promised this memory or disk can crash. Every VM reserves its full spec up
+    front, so hyper makes sure that a node never reserves more than its
+    capacity. These are `mem_max` and `disk_max`.
   - **Shared (soft) resources** — `vcpus`, `disk_bw` and `net_bw`. These are
     *compressible*: when the node runs short, every VM on it slows down but
-    keeps running. Nothing is reserved; instead, the node measures its live
-    load and refuses new VMs once it is too busy.
+    keeps running.
 
 > #### Kubernetes comparison {: .info}
 >
 > If you know Kubernetes: reserved resources behave like memory requests, shared
 > resources like CPU, which can be throttled without killing anything.
->
-> | Value     | Budget   | Running out means                   |
-> |-----------|----------|-------------------------------------|
-> | `vcpus`   | shared   | All VMs on the node slow down.      |
-> | `mem`     | reserved | VMs may crash.                      |
-> | `disk`    | reserved | VMs may crash.                      |
-> | `disk_bw` | shared   | Disk is slower for all VMs.         |
-> | `net_bw`  | shared   | Network is slower for all VMs.      |
+
+| Value     | Budget   | Running out means                   |
+|-----------|----------|-------------------------------------|
+| `vcpus`   | shared   | All VMs on the node slow down.      |
+| `mem`     | reserved | VMs may crash.                      |
+| `disk`    | reserved | VMs may crash.                      |
+| `disk_bw` | shared   | Disk is slower for all VMs.         |
+| `net_bw`  | shared   | Network is slower for all VMs.      |
 
 #### Reserved: free capacity
 
@@ -212,12 +210,11 @@ $$
 
 #### Shared: busy threshold
 
-Shared resources cannot be predicted from a spec, since a VM may sit idle or
-saturate its share. So the node measures its live load (smoothed over recent
-samples) and applies a **busy threshold**, a fraction of capacity set by the
-`*_max_load` keys. A VM fits only if the node's current load plus the VM's
-spec stays at or under that threshold. With the default `0.8`, the rule reads:
-_don't place a VM that would push this node past 80% busy_.
+A VM may sit idle or saturate its CPU. Hyper measures the active live load a
+**busy threshold**, a fraction of capacity set by the `*_max_load` keys. A VM
+fits only if the node's current load plus the VM's spec stays at or under that
+threshold. With the default `0.8`, the rule reads: _don't place a VM that would
+push this node past 80% busy_.
 
   - CPU load is a fraction of the whole machine, and a VM's demand is its
     `vcpus` divided by the node's core count.
@@ -240,7 +237,6 @@ $$
 >
 > Hyper does not yet support an **overcommit ratio**, that is, reserving shared
 > resources from specs and letting the total reach some multiple of capacity.
-> Shared resources are governed by live load alone.
 
 ## Scheduling
 
@@ -250,8 +246,8 @@ ones left and pick the best.
 
 ### Filter
 
-Each node gossips a snapshot of its budget to the cluster. The scheduler keeps
-a node only if, according to that snapshot, the VM:
+Each node gossips a its budget to the cluster. The scheduler keeps a node only
+if, according to that snapshot, the VM:
 
   1. **fits** its reserved budget: the VM's `mem` and `disk` are each at or
      under the node's free memory and disk, and
@@ -279,10 +275,10 @@ $$
 
 </details>
 
-### Score: layer locality
+### Scoring
 
 Layer storage is far larger, and far slower, than the NVMe drives on each node.
-A node that already has a VM's layers mounted skips downloading them, so the
+A node that already has a VM's layers can skip downloading them, so the
 scheduler prefers it. Each candidate gets a **layer locality score**: the
 number of bytes of the VM's image that are already mounted on that node.
 
@@ -297,10 +293,9 @@ number of bytes of the VM's image that are already mounted on that node.
 > shared layer medium may cache the data itself, which could be useful to
 > speed up bootup.
 >
-> It is worth noting that in this document, the author hand-waves what
-> "caching a layer" means – many network-attached media cache at the block
-> layer, so in certain cases it is more valuable to ask "how much of an image
-> is cached".
+> It is worth noting that in this document, I hand-wave what "caching a layer"
+> means – many network-attached media cache at the block layer, so in certain
+> cases it is more valuable to ask "how much of an image is cached".
 >
 > This is considered a future improvement.
 
