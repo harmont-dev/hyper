@@ -37,6 +37,9 @@ const TAP_ADDR: Ipv4Addr = Ipv4Addr::new(172, 16, 0, 1);
 const GUEST_ADDR: Ipv4Addr = Ipv4Addr::new(172, 16, 0, 2);
 const GUEST_SUBNET_PREFIX: u8 = 30;
 const DNS_PORT: u16 = 53;
+const OPEN_CONNECTIONS_MAX: u32 = 4096;
+const NEW_CONNECTIONS_PER_SECOND: u32 = 500;
+const NEW_CONNECTIONS_BURST: u32 = 1000;
 const HOST_LINK_LOCAL: Ipv6Addr = Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1);
 const UPLINK_LINK_LOCAL: Ipv6Addr = Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 2);
 const TAP_LINK_LOCAL: Ipv6Addr = Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1);
@@ -300,7 +303,7 @@ impl VmNet<'_> {
             family: Family::Inet,
             name: TABLE.to_owned(),
             chains: vec![
-                Self::dns_chain(resolver),
+                Self::prerouting(resolver),
                 Masquerade {
                     src: guest_v4,
                     out: &UPLINK,
@@ -381,7 +384,11 @@ impl VmNet<'_> {
         }
     }
 
-    fn dns_chain(resolver: Ipv4Addr) -> Chain {
+    fn prerouting(resolver: Ipv4Addr) -> Chain {
+        let drop_from_guest = |over| Rule {
+            matches: vec![Match::Iifname(Iface::Named(TAP.clone())), over],
+            action: Action::Drop,
+        };
         let to_gateway = |proto| Rule {
             matches: vec![
                 Match::Iifname(Iface::Named(TAP.clone())),
@@ -399,7 +406,15 @@ impl VmNet<'_> {
             hook: Hook::Prerouting,
             priority: DSTNAT_PRIORITY,
             policy: Policy::Accept,
-            rules: vec![to_gateway(L4Proto::Udp), to_gateway(L4Proto::Tcp)],
+            rules: vec![
+                drop_from_guest(Match::RateOver {
+                    per_second: NEW_CONNECTIONS_PER_SECOND,
+                    burst: NEW_CONNECTIONS_BURST,
+                }),
+                drop_from_guest(Match::CtCountOver(OPEN_CONNECTIONS_MAX)),
+                to_gateway(L4Proto::Udp),
+                to_gateway(L4Proto::Tcp),
+            ],
         }
     }
 

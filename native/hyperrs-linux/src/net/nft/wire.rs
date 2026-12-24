@@ -124,6 +124,9 @@ struct Rule<'a> {
 #[serde(rename_all = "lowercase")]
 enum Statement {
     Match(Comparison),
+    Limit(Limit),
+    #[serde(rename = "ct count")]
+    CtCount(CtCount),
     Accept(()),
     Drop(()),
     Masquerade(()),
@@ -166,15 +169,43 @@ impl Statement {
                 Expr::payload((*proto).into(), "dport"),
                 Expr::ports(ports),
             ),
-            Match::Not(inner) => {
-                let Self::Match(comparison) = Self::of_match(inner) else {
-                    unreachable!("a match renders as a comparison")
-                };
-                let op = if comparison.op == "!=" { "==" } else { "!=" };
-                return Self::Match(Comparison { op, ..comparison });
+            Match::RateOver { per_second, burst } => {
+                return Self::Limit(Limit {
+                    rate: *per_second,
+                    per: "second",
+                    burst: *burst,
+                    inv: true,
+                })
             }
+            Match::CtCountOver(max) => {
+                return Self::CtCount(CtCount {
+                    val: *max,
+                    inv: true,
+                })
+            }
+            Match::Not(inner) => return Self::of_match(inner).negated(),
         };
         Self::Match(Comparison { op, left, right })
+    }
+
+    fn negated(self) -> Self {
+        match self {
+            Self::Match(comparison) => {
+                let op = if comparison.op == "!=" { "==" } else { "!=" };
+                Self::Match(Comparison { op, ..comparison })
+            }
+            Self::Limit(limit) => Self::Limit(Limit {
+                inv: !limit.inv,
+                ..limit
+            }),
+            Self::CtCount(count) => Self::CtCount(CtCount {
+                inv: !count.inv,
+                ..count
+            }),
+            Self::Accept(()) | Self::Drop(()) | Self::Masquerade(()) | Self::Dnat(_) => {
+                unreachable!("a match never renders as an action")
+            }
+        }
     }
 
     fn of_action(action: Action) -> Self {
@@ -188,6 +219,22 @@ impl Statement {
             }),
         }
     }
+}
+
+/// `libnftables-json(5)`, LIMIT.
+#[derive(Serialize)]
+struct Limit {
+    rate: u32,
+    per: &'static str,
+    burst: u32,
+    inv: bool,
+}
+
+/// `libnftables-json(5)`, CT COUNT.
+#[derive(Serialize)]
+struct CtCount {
+    val: u32,
+    inv: bool,
 }
 
 /// `libnftables-json(5)`, MATCH.
@@ -307,6 +354,20 @@ mod tests {
         assert_eq!(
             serde_json::to_value(Statement::of_match(&m)).unwrap(),
             json!({"match": operands})
+        );
+    }
+
+    #[rstest]
+    #[case::rate_over(Match::RateOver { per_second: 5, burst: 9 },
+        json!({"limit": {"rate": 5, "per": "second", "burst": 9, "inv": true}}))]
+    #[case::rate_within(not(Match::RateOver { per_second: 5, burst: 9 }),
+        json!({"limit": {"rate": 5, "per": "second", "burst": 9, "inv": false}}))]
+    #[case::ct_count_over(Match::CtCountOver(7), json!({"ct count": {"val": 7, "inv": true}}))]
+    #[case::ct_count_within(not(Match::CtCountOver(7)), json!({"ct count": {"val": 7, "inv": false}}))]
+    fn a_threshold_renders_which_side_of_it_matches(#[case] m: Match, #[case] rendered: Value) {
+        assert_eq!(
+            serde_json::to_value(Statement::of_match(&m)).unwrap(),
+            rendered
         );
     }
 }

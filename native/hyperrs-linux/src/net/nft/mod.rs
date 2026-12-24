@@ -96,6 +96,8 @@ pub enum Match {
     Icmpv6Type(Icmpv6Type),
     Skuid(Uid),
     Dport(L4Proto, RangeInclusive<u16>),
+    RateOver { per_second: u32, burst: u32 },
+    CtCountOver(u32),
     Not(Box<Match>),
 }
 
@@ -384,6 +386,9 @@ mod tests {
         "left": {"payload": {"protocol": "tcp", "field": "dport"}}, "right": 25}}))]
     #[case::port_range(Match::Dport(L4Proto::Udp, 6000..=6010), json!({"match": {"op": "==",
         "left": {"payload": {"protocol": "udp", "field": "dport"}}, "right": {"range": [6000, 6010]}}}))]
+    #[case::rate_over(Match::RateOver { per_second: 500, burst: 1000 }, json!({"limit": {
+        "rate": 500, "burst": 1000, "per": "second", "inv": true}}))]
+    #[case::ct_count_over(Match::CtCountOver(4096), json!({"ct count": {"val": 4096, "inv": true}}))]
     #[case::negated_prefix(Match::Not(Box::new(Match::Ipv6Daddr(v6("2001:db8:0:0:1::/80")))),
         json!({"match": {"op": "!=", "left": {"payload": {"protocol": "ip6", "field": "daddr"}},
         "right": prefix("2001:db8:0:0:1::", 80)}}))]

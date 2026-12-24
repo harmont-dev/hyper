@@ -29,7 +29,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 mod support;
 use socket2::{Domain, Protocol, Socket, Type};
@@ -42,6 +42,12 @@ const GUEST_UDP: [u16; 2] = [7100, 7101];
 const WAN_TCP: [u16; 5] = [53, 7199, 7200, 7201, 7202];
 /// Bound to one address each, so a reply leaves from the address the request reached.
 const WAN_UDP: [&str; 3] = ["1.1.1.1:53", "198.51.100.1:7202", "[2001:db8:ffff::1]:7202"];
+
+const UNANSWERED: &str = "198.51.100.1:9";
+const OPEN_CONNECTIONS_MAX: u32 = 4096;
+const NEW_CONNECTIONS_PER_SECOND: u32 = 500;
+const NEW_CONNECTIONS_BURST: u32 = 1000;
+const LAB_OWN_CONNECTIONS: u32 = 32;
 
 static LABS: AtomicU32 = AtomicU32::new(0);
 
@@ -296,6 +302,32 @@ impl Lab {
         }
     }
 
+    fn tracked_by_the_host(&self) -> u32 {
+        self.host
+            .get()
+            .scoped(|| fs::read_to_string("/proc/sys/net/netfilter/nf_conntrack_count"))
+            .unwrap()
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap()
+    }
+
+    fn flood(&self, vm: Vm, lasting: Duration) {
+        self.guest(vm)
+            .scoped(|| {
+                let started = Instant::now();
+                (10_000..=u16::MAX)
+                    .cycle()
+                    .take_while(|_| started.elapsed() < lasting)
+                    .for_each(|port| {
+                        let socket = UdpSocket::bind(("0.0.0.0", port)).unwrap();
+                        let _ = socket.send_to(b"flood", UNANSWERED);
+                    });
+            })
+            .unwrap();
+    }
+
     fn set_firewall(&self, vm: Vm, firewall: Value) {
         self.host
             .run(
@@ -515,4 +547,53 @@ fn an_on_link_upstream_reaches_a_guest_through_proxy_ndp_as_root(
         lab.reaches(Src::Wan, Proto::Tcp, guest_port(Vm::B, port)),
         reachable
     );
+}
+
+#[rstest]
+#[case::a_burst(
+    Duration::from_secs(1),
+    NEW_CONNECTIONS_BURST,
+    NEW_CONNECTIONS_BURST + 2 * NEW_CONNECTIONS_PER_SECOND
+)]
+#[case::a_sustained_flood(
+    Duration::from_secs(10),
+    OPEN_CONNECTIONS_MAX - LAB_OWN_CONNECTIONS,
+    OPEN_CONNECTIONS_MAX
+)]
+fn a_flooding_guest_holds_a_bounded_share_of_the_host_table_as_root(
+    #[case] lasting: Duration,
+    #[case] at_least: u32,
+    #[case] at_most: u32,
+) {
+    let lab = require!(Upstream::Routed);
+    let internet = "198.51.100.1:7202".parse().unwrap();
+
+    lab.flood(Vm::A, lasting);
+    let held = lab.tracked_by_the_host();
+
+    assert!(
+        (at_least..=at_most + LAB_OWN_CONNECTIONS).contains(&held),
+        "{held} connections tracked, expected {at_least}..={at_most}"
+    );
+    assert!(lab.reaches(Src::Guest(Vm::B), Proto::Tcp, internet));
+}
+
+#[rstest]
+fn an_unanswered_stream_is_one_connection_as_root() {
+    let lab = require!(Upstream::Routed);
+    lab.guest(Vm::A)
+        .scoped(|| {
+            let socket = UdpSocket::bind("0.0.0.0:0").unwrap();
+            for _ in 0..4 * OPEN_CONNECTIONS_MAX {
+                let _ = socket.send_to(b"stream", UNANSWERED);
+            }
+        })
+        .unwrap();
+
+    assert!(lab.tracked_by_the_host() < LAB_OWN_CONNECTIONS);
+    assert!(lab.reaches(
+        Src::Guest(Vm::A),
+        Proto::Tcp,
+        "198.51.100.1:7202".parse().unwrap()
+    ));
 }
