@@ -13,6 +13,8 @@ defmodule Hyper.Cfg.GrpcTest do
   alias Hyper.Cfg.Grpc
   alias Hyper.Cfg.Toml
 
+  @tls_port 50_072
+
   setup do
     Application.delete_env(:hyper, Grpc)
     Toml.put_cache(%{})
@@ -65,14 +67,51 @@ defmodule Hyper.Cfg.GrpcTest do
     refute Keyword.has_key?(opts, :adapter_opts)
   end
 
-  test "server_options carries a set credential and adapter options through" do
+  test "server_options keeps the adapter options when a credential is set" do
     cred = GRPC.Credential.new(ssl: [certfile: "/c.pem", keyfile: "/k.pem"])
     config = %Grpc{port: 50_061, cred: cred, adapter_opts: [ip: {0, 0, 0, 0}]}
 
     opts = Grpc.server_options(config)
 
     assert opts[:port] == 50_061
-    assert opts[:cred] == cred
-    assert opts[:adapter_opts] == [ip: {0, 0, 0, 0}]
+    assert opts[:adapter_opts][:ip] == {0, 0, 0, 0}
+  end
+
+  @tag :tmp_dir
+  test "a [grpc] toml cred serves TLS with that certificate", %{tmp_dir: tmp_dir} do
+    {:ok, _} = Application.ensure_all_started(:grpc_server)
+    signed = [digest: :sha256, key: {:namedCurve, :secp256r1}]
+    chain = %{root: signed, intermediates: [], peer: signed}
+
+    %{server_config: server, client_config: client} =
+      :public_key.pkix_test_data(%{server_chain: chain, client_chain: chain})
+
+    {key_type, key_der} = server[:key]
+    cert = write_pem(tmp_dir, "cert.pem", {:Certificate, server[:cert], :not_encrypted})
+    key = write_pem(tmp_dir, "key.pem", {key_type, key_der, :not_encrypted})
+
+    Toml.put_cache(%{
+      "grpc" => %{"port" => @tls_port, "cred" => %{"cert" => cert, "key" => key}}
+    })
+
+    start_supervised!({GRPC.Server.Supervisor, Grpc.server_options(Grpc.load())})
+
+    assert {:ok, socket} =
+             :ssl.connect(~c"127.0.0.1", @tls_port,
+               verify: :verify_peer,
+               cacerts: client[:cacerts],
+               server_name_indication: :disable,
+               alpn_advertised_protocols: ["h2"]
+             )
+
+    assert :ssl.peercert(socket) == {:ok, server[:cert]}
+    assert :ssl.negotiated_protocol(socket) == {:ok, "h2"}
+    :ok = :ssl.close(socket)
+  end
+
+  defp write_pem(dir, name, entry) do
+    path = Path.join(dir, name)
+    File.write!(path, :public_key.pem_encode([entry]))
+    path
   end
 end
