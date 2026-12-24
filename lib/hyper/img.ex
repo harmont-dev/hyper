@@ -310,7 +310,7 @@ defmodule Hyper.Img do
   @spec publish(Path.t(), id()) :: :ok | {:error, term()}
   @decorate with_span("Hyper.Img.publish", include: [:id])
   defp publish(src, id) do
-    File.mkdir_p!(Hyper.Cfg.Dirs.layer_dir())
+    :ok = Sys.Posix.mkdir_private(Hyper.Cfg.Dirs.layer_dir())
     final = final_path(id)
 
     if File.exists?(final) do
@@ -318,11 +318,18 @@ defmodule Hyper.Img do
       _ = File.rm(src)
       :ok
     else
-      case File.rename(src, final) do
-        :ok -> :ok
-        {:error, :exdev} -> copy_into_store(src, final)
-        {:error, reason} -> {:error, {:publish_failed, reason}}
-      end
+      place(src, final)
+    end
+  end
+
+  @spec place(Path.t(), Path.t()) :: :ok | {:error, term()}
+  defp place(src, final) do
+    with :ok <- File.chmod(src, Sys.Posix.private_file_mode()),
+         :ok <- File.rename(src, final) do
+      :ok
+    else
+      {:error, :exdev} -> copy_into_store(src, final)
+      {:error, reason} -> {:error, {:publish_failed, reason}}
     end
   end
 
@@ -330,7 +337,7 @@ defmodule Hyper.Img do
   @spec copy_into_store(Path.t(), Path.t()) :: :ok | {:error, term()}
   defp copy_into_store(src, final) do
     Sys.Tmp.with_tmpfile(Path.dirname(final), ".incoming", fn tmp ->
-      with :ok <- File.cp(src, tmp),
+      with {:ok, _bytes} <- File.copy(src, tmp),
            :ok <- File.rename(tmp, final) do
         _ = File.rm(src)
         :ok

@@ -83,7 +83,7 @@ defmodule Hyper.Node.Img.ThinPool do
     Process.flag(:trap_exit, true)
     data_size = ImgConfig.thin_pool_data_size(Hyper.Cfg.Budget.get().disk_max)
 
-    with :ok <- File.mkdir_p(Hyper.Cfg.Dirs.scratch_dir()),
+    with :ok <- Sys.Posix.mkdir_private(Hyper.Cfg.Dirs.scratch_dir()),
          {:ok, meta} <- ensure_backing(@meta_file, ImgConfig.thin_pool_meta_size(data_size)),
          {:ok, data} <- ensure_backing(@data_file, data_size),
          {:ok, _pool_dev, _meta_loop} <-
@@ -166,7 +166,8 @@ defmodule Hyper.Node.Img.ThinPool do
   defp ensure_backing(file, size) do
     path = Path.join(Hyper.Cfg.Dirs.scratch_dir(), file)
 
-    with {:ok, io} <- File.open(path, [:write, :read]),
+    with :ok <- Sys.Posix.ensure_private_file(path),
+         {:ok, io} <- File.open(path, [:write, :read]),
          :ok <- allocate(io, Information.as_bytes(size)) do
       {:ok, path}
     else

@@ -13,7 +13,7 @@ use assert_fs::TempDir;
 use hyperrs_fs::file::{Any, IsRegularFile, OpenFlags, SafeFile};
 use hyperrs_fs::path::{IsAbsolute, SafePathBuf, StrictComponents};
 use hyperrs_linux::dm::{DevPath, DmName, DmTable, Dmsetup, LinearTable, Origin, RemoveMode};
-use hyperrs_linux::loopdev::{LoopControl, LoopDevice};
+use hyperrs_linux::loopdev::{LoopBacking, LoopControl, LoopDevice};
 use hyperrs_linux::Access;
 use hyperrs_process::binary::RootSafeBin;
 use hyperrs_process::privilege::Unprivileged;
@@ -35,7 +35,10 @@ fn attach(file: &Path) -> LoopDevice {
     let backing = SafeFile::<IsRegularFile, Any, Any>::open(&path, OpenFlags::PATH).unwrap();
     LoopControl::open()
         .unwrap()
-        .attach(&backing, Access::ReadOnly, Duration::from_secs(2))
+        .attach(
+            &LoopBacking::open(&backing, Access::ReadOnly).unwrap(),
+            Duration::from_secs(2),
+        )
         .unwrap()
 }
 
