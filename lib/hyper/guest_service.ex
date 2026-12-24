@@ -28,6 +28,17 @@ defmodule Hyper.GuestService do
   defstruct [:name, :handler, max_connections: 16, idle_timeout: Time.s(300)]
 
   @type name :: String.t()
+
+  @typedoc """
+  A guest service attached to a VM.
+
+    * `:name` - name the guest connects to. Defaults to the handler's `name/0`.
+    * `:handler` - `{module, arg}`. `module` implements `Hyper.GuestService.Handler`; `arg` is
+      passed to its `init/2`.
+    * `:max_connections` - connections each VM may have open to this service. Defaults to `16`.
+    * `:idle_timeout` - closes a connection after this long without data from the guest or a
+      message to the handler. Defaults to 5 minutes.
+  """
   @type t :: %__MODULE__{
           name: name() | nil,
           handler: {module(), term()},

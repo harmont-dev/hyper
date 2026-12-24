@@ -38,17 +38,40 @@ Follow the [installation guide](install.md). In short:
 All node configuration lives in two root-owned files: `/etc/hyper/config.toml`
 (static settings, shared with the setuid helper) and, optionally,
 `/etc/hyper/config.exs` (runtime Elixir config — secrets, cluster topology).
-The [configuration guide](config.md) documents the full four-layer precedence
-and every table; the [installation guide](install.md#configuration) shows a
-minimal working `config.toml`.
+The [configuration guide](config.md) documents everything you need to know.
+The [installation guide](install.md#configuration) has a minimal working
+`config.toml` to get you started.
 
 ### Usage
 
-Hyper is a library-first orchestrator: add it as a dependency and its
-supervision tree boots with your application, turning the node into a VM
-runner. Nodes that join the BEAM cluster become additional runners
-automatically. For non-BEAM consumers there is an optional
-[gRPC interface](../grpc.md).
+First and foremost, Hyper is a library. You can use it in any of your existing
+Elixir projects. You can add it as a dependency, and add it to your umbrella,
+causing the running node to act as a VM runner.
+
+```elixir
+# apps/my_app/mix.exs
+defp deps do
+  [
+    {:hyper, "~> 0.1", hex: :hypervm}
+  ]
+end
+```
+
+```elixir
+# config/runtime.exs
+import Config
+
+config :hyper, Hyper.Cfg.Img.Db,
+  database: "hyper",
+  username: "hyper",
+  password: System.fetch_env!("HYPER_DB_PASSWORD"),
+  hostname: "db.internal"
+```
+
+Additionally, you can boot Hyper as a standalone application and talk to it via:
+
+  - The Elixir RPC interface
+  - [The gRPC interface](../grpc.md)
 
 #### Loading Images
 
