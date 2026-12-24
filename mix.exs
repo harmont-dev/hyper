@@ -250,7 +250,7 @@ defmodule Hyper.MixProject do
       # because cargo resolves the declared `[[test]]` target paths at manifest
       # load even for plain `cargo build`.
       files: ~w(
-        lib priv/firecracker priv/repo priv/vmlinux proto config mix.exs
+        lib priv/firecracker priv/repo priv/udev priv/vmlinux proto config mix.exs
         README.md LICENSE
         native/Cargo.toml native/Cargo.lock native/rust-toolchain.toml native/.config
         native/guest-agent/src native/guest-agent/tests native/guest-agent/build.rs

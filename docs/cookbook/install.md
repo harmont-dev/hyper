@@ -416,6 +416,15 @@ sudo install -o root -g hyper -m 4750 \
   /usr/local/libexec/hyper/hyper-suidhelper
 ```
 
+### Device Rules
+
+```sh
+sudo install -o root -g root -m 0644 deps/hypervm/priv/udev/10-hyper.rules /etc/udev/rules.d/
+sudo udevadm control --reload
+printf 'devices {\n\tglobal_filter = [ "r|^/dev/mapper/hyper-|" ]\n}\n' \
+    | sudo tee -a /etc/lvm/lvmlocal.conf
+```
+
 ### Database Migrations
 
 With PostgreSQL reachable (see above) and your database credentials configured

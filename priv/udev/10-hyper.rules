@@ -1,0 +1,13 @@
+ACTION=="remove", GOTO="hyper_end"
+SUBSYSTEM!="block", GOTO="hyper_end"
+KERNEL=="dm-*", ATTR{dm/name}=="hyper-*", GOTO="hyper_hide"
+KERNEL=="loop*", ATTR{loop/backing_file}=="*/thinpool.data|*/thinpool.meta|*/layer_*.img|*/fork-delta-*.img", GOTO="hyper_hide"
+GOTO="hyper_end"
+
+LABEL="hyper_hide"
+ENV{DM_UDEV_DISABLE_DISK_RULES_FLAG}="1"
+ENV{DM_UDEV_DISABLE_OTHER_RULES_FLAG}="1"
+ENV{UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG}="1"
+ENV{UDISKS_IGNORE}="1"
+
+LABEL="hyper_end"
