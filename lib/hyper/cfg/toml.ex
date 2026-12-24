@@ -57,8 +57,7 @@ defmodule Hyper.Cfg.Toml do
         %{}
 
       {:error, :untrusted} ->
-        raise "refusing #{@config_path}: it must be a regular file owned by root:root " <>
-                "that group and others cannot write"
+        raise "refusing #{@config_path}: it must be a regular file owned by root:root"
 
       {:error, reason} ->
         raise File.Error, reason: reason, action: "read file", path: @config_path
