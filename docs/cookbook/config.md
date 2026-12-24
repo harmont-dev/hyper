@@ -131,13 +131,12 @@ ipv6_prefix = "2001:db8::/64"
 
 ## Security Configuration
 
-At boot a node checks its kernel against known KVM guest-to-host escapes and
-refuses to start when one is reachable and the kernel is not provably fixed
-(see the [install guide](install.md#kvm-nested-virtualization)).
-`allow_vulnerable_kernel` waives that refusal for **every** advisory, present
-and future; each waived exposure is still logged as a warning on boot. Distro
-kernels need it for advisories without a host-side mitigation (PwnEscape):
-set it only after confirming the running kernel carries the fix.
+Hyper checks whether your kernel is affected by known KVM guest-to-host
+escapes and refuses to boot when a kernel is [not
+patched](install.md#kvm-nested-virtualization).
+
+You can override this with `allow_vulnerable_kernel = true`. Be smart about
+this.
 
 ### `config.exs`
 
