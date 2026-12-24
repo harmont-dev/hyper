@@ -420,7 +420,7 @@ sudo install -o root -g hyper -m 4750 \
 If you have `udev` (you probably do), make sure you install Hyper's udev rule:
 
 ```sh
-sudo install -o root -g root -m 0644 deps/hypervm/priv/udev/10-hyper.rules /etc/udev/rules.d/
+sudo install -o root -g root -m 0644 deps/hyper/priv/udev/10-hyper.rules /etc/udev/rules.d/
 sudo udevadm control --reload
 ```
 
